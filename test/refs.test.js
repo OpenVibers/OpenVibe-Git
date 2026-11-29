@@ -42,6 +42,8 @@ for (const bad of ['../x', 'a/../../b', '/etc/passwd', 'a\\b', 'a//b', 'a/./b', 
 for (const good of ['', 'README.md', 'server/git/store.js', 'a.b/c-d_e']) ok(validPath(good), `path accepted: ${good}`);
 
 ok(validOwner('openvibers') && !validOwner('../x') && !validOwner('-x'), 'owners');
+ok(validOwner('ovprobe_merge_keep') && validOwner('_x') && validOwner('a-b') && !validOwner('a--b') && !validOwner('a-') && !validOwner('a.b') && !validOwner('A'), 'owners: OpenVibe usernames with underscores');
+ok(validRepo('ovprobe_merge_keep/clone-check') && !validRepo('a_b/../x'), 'a repository under an underscored owner');
 ok(validName('openvibe.codes') && !validName('x.git') && !validName('../x'), 'names never end .git');
 ok(validRepo('openvibers/openvibe.codes') && !validRepo('openvibers/x.git'), 'repo names');
 
