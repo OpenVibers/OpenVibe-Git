@@ -13,9 +13,12 @@
  */
 const { runGit } = require('./run');
 
-const OWNER_RE = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}$/;
+// An owner is an OpenVibe username (letters, digits, underscores, up to 40: Network's rule) or a GitHub-shaped org
+// (single hyphens between). 2026-11-29: the underscore was missing, so a person named like ovprobe_merge_keep could make
+// a repository but never clone or push it ("repository not found", token or not).
+const OWNER_RE = /^[a-z0-9_](?:[a-z0-9_]|-(?=[a-z0-9_])){0,39}$/;
 const NAME_RE = /^(?!.*\.git$)[a-z0-9][a-z0-9._-]{0,99}$/;
-const REPO_RE = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}\/(?!.*\.git$)[a-z0-9][a-z0-9._-]{0,99}$/;
+const REPO_RE = /^[a-z0-9_](?:[a-z0-9_]|-(?=[a-z0-9_])){0,39}\/(?!.*\.git$)[a-z0-9][a-z0-9._-]{0,99}$/;
 const REF_LEN = 255;
 const PATH_LEN = 4096;
 

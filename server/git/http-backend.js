@@ -28,8 +28,11 @@ const ALLOWED_SUFFIX = /^(info\/refs|git-upload-pack|git-receive-pack)$/;
 function parseGitPath(pathname) {
     const m = ROUTE.exec(pathname) || PAGE_ROUTE.exec(pathname);
     if (!m) return null;
-    const [, owner, rawName, rest = ''] = m;
-    const name = rawName;
+    // Owners and names are stored in lower case; a clone address typed as the person writes their name
+    // (OpenVibe.Live/JapaneseOldGuy) reaches the same repository, as on GitHub.
+    const [, rawOwner, rawName, rest = ''] = m;
+    const owner = rawOwner.toLowerCase();
+    const name = rawName.toLowerCase();
     if (!validOwner(owner) || !validName(name)) return null;
     if (!ALLOWED_SUFFIX.test(rest)) return null;
     return { owner, name, suffix: rest };

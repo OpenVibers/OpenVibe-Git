@@ -70,11 +70,29 @@ const { mintToken } = require('../server/auth/git-auth');
         const events = await t.ctx.repos.activity(20);
         assert.ok(events.some((e) => e.type === 'push'));
 
+        // An OpenVibe username with an underscore owns repositories that clone and push (2026-11-29: the git route's
+        // owner rule had no underscore, so every such clone was "repository not found", token or not), and an address
+        // typed in another case reaches the same repository.
+        const under = t.asUser('probe_keep');
+        await t.ctx.repos.create({ actor: under, name: 'mine', description: 'Private.', starter: 'static', visibility: 'private' });
+        await assert.rejects(() => t.git(['clone', '--quiet', t.cloneUrl('probe_keep', 'mine'), path.join(work, 'under-no')]), 'still private');
+        const underToken = await mintToken(t.store, { subject: under.subject, scopes: ['git.repo.read', 'git.repo.write'], hours: 1 });
+        const underDir = path.join(work, 'under');
+        await t.git(['clone', '--quiet', t.cloneUrl('probe_keep', 'mine', underToken.token), underDir]);
+        assert.ok(fs.existsSync(path.join(underDir, 'README.md')), 'an underscored owner clones its private repository');
+        fs.writeFileSync(path.join(underDir, 'note.txt'), 'from a job\n');
+        await t.git(['add', 'note.txt'], underDir);
+        await t.git(['-c', 'user.name=P', '-c', 'user.email=p@example.com', 'commit', '-q', '-m', 'A note'], underDir);
+        await t.git(['push', '--quiet', t.cloneUrl('probe_keep', 'mine', underToken.token), 'HEAD:refs/heads/job'], underDir);
+        assert.equal((await t.ctx.git.readBlob('probe_keep', 'mine', 'job', 'note.txt')).text, 'from a job\n', 'and pushes to it');
+        await t.git(['clone', '--quiet', t.cloneUrl('Probe_Keep', 'Mine', underToken.token), path.join(work, 'under-case')]);
+        assert.ok(fs.existsSync(path.join(work, 'under-case', 'README.md')), 'an address in another case reaches it');
+
         // Git's own advertisement refuses a bogus service rather than passing it on.
         const bogus = await t.get('/sam/clone-me.git/info/refs?service=git-nonsense');
         assert.equal(bogus.status, 400);
 
-        console.log('git-http: 18 checks passed');
+        console.log('git-http: 22 checks passed');
     } finally {
         await t.close();
         fs.rmSync(work, { recursive: true, force: true });
