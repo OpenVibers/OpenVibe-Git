@@ -117,12 +117,17 @@ function createApp(opts = {}) {
 
         // Health and the release's own endpoints answer before identity.
         app.get('/api/health', (_req, res) => res.json({ status: 'ok', service: 'openvibe-git', name: 'OpenVibe Git', version: VERSION }));
-        app.get('/api/ready', async (_req, res) => {
-            try {
-                await s.db.value('SELECT 1 AS one');
-                return res.json({ ok: true, service: 'git', version: VERSION, release: release.release });
-            } catch (err) { return res.status(503).json({ ok: false, service: 'git', error: 'database' }); }
+        // Readiness in openvibe-shared/ready's shape (12-05: the status page counted the ad-hoc {ok:true} as degraded, since
+        // no check could be verified): the database answers, and the repositories' directory is there.
+        const ready = require('openvibe-shared/ready').createReadiness({
+            service: 'git', release: release.release,
+            checks: [
+                { name: 'db', required: true, check: async () => (await s.db.value('SELECT 1 AS one')) === 1 || 'the database did not answer' },
+                { name: 'repos_dir', required: false, cacheMs: 30000, check: () => require('fs').existsSync(require('./paths').REPOS_DIR) || require('openvibe-shared/ready').skip('no repositories yet') },
+            ],
+            details: () => ({ version: VERSION }),
         });
+        app.get('/api/ready', ready.handler);
         release.mount(app, { registry: metrics.registry });
 
         app.use('/shared', require('openvibe-shared/serve').handler());
