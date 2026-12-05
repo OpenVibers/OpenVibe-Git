@@ -141,7 +141,7 @@ const LISTING = {
         assert.ok(release, 'the run reached the listing');
         const ready = await t.get('/api/ready');
         assert.equal(ready.status, 200);
-        assert.equal(ready.json().ok, true);
+        assert.equal(ready.json().ready, true, JSON.stringify(ready.json()));   // openvibe-shared/ready's shape (12-05)
         release([]);
         assert.equal((await pending).ran, true);
         t.ctx.github.orgRepos = realOrgRepos;
