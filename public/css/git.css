@@ -216,7 +216,7 @@
 
 /* ── File ─────────────────────────────────────────────── */
 .git-file-head { display: grid; gap: 8px; }
-.git-file-meta { color: var(--text-muted); font-size: .84rem; }
+.git-file-meta { color: var(--text-muted); font-size: .84rem; overflow-wrap: anywhere; }
 .git-code { border: 1px solid var(--border); border-radius: 12px; overflow: auto; background: var(--bg-card); }
 .git-code-table { border-collapse: collapse; width: 100%; font-size: .84rem; line-height: 1.55; }
 .git-ln { width: 1%; text-align: right; padding: 0 10px; color: var(--text-muted); user-select: none; vertical-align: top; background: var(--bg-secondary); border-right: 1px solid var(--border); }
@@ -470,9 +470,11 @@
 .git-file-chips a { padding: 4px 10px; border-radius: 999px; background: var(--bg-secondary); font-size: .8rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text-secondary); }
 .git-review-file { border: 1px solid var(--border); border-radius: 14px; background: var(--bg-card); overflow: hidden; min-width: 0; }
 .git-review-file + .git-review-file { margin-top: 12px; }
-.git-file-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--bg-secondary); }
-.git-file-head h3 { font-size: .9rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.git-file-head .git-delta { margin-left: auto; }
+/* A review's file bar (review.js). Scoped to the review: the file page's own header shares the class and took this row,
+   so its branch and size ran off a phone's edge (12-09, UI note #301). */
+.git-review-file > .git-file-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--bg-secondary); }
+.git-review-file > .git-file-head h3 { font-size: .9rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.git-review-file > .git-file-head .git-delta { margin-left: auto; }
 .git-file-note { padding: 12px 14px; }
 .git-unified { font-size: 12.5px; min-width: 0; padding: 4px 0; }
 .git-review .git-diff-line { min-width: 0; white-space: normal; gap: 0; padding: 0; display: grid; grid-template-columns: 3.2em 3.2em minmax(0, 1fr); line-height: 1.65; }
