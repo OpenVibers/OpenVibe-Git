@@ -22,7 +22,8 @@ const page = `<!doctype html><html data-theme="abyss"><head><meta name="viewport
 <div class="git-home"><div class="git-actions"><a id="new" class="ovk-btn ovk-btn--primary" href="/new">New repository</a></div></div>
 <div class="git-explore"><form class="git-search"><label class="git-search-box"><input type="search" name="q"></label>
 <select id="lang" name="language"><option>Every language</option><option>${long}</option></select><select name="sort"><option>Trending</option></select>
-<button class="ovk-btn ovk-btn--primary" type="submit">Search</button></form></div>
+<button id="search-go" class="ovk-btn ovk-btn--primary" type="submit">Search</button></form></div>
+<form class="git-codesearch" method="get" role="search"><input type="search" name="q"><button class="ovk-btn ovk-btn--primary" type="submit">Search code</button></form>
 <div class="git-repo"><div class="git-repo-grid"><div><section class="git-readme"><div class="git-md"><p>Prose that must stay readable on a phone.</p>
 <pre id="wide">${'x'.repeat(400)}</pre><table><tr>${'<td>cell with words</td>'.repeat(30)}</tr></table></div></section></div><aside>side</aside></div></div>
 </main></body></html>`;
@@ -44,10 +45,18 @@ const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
             const lang = document.getElementById('lang').getBoundingClientRect();
             const wide = document.getElementById('wide');
             const btn = getComputedStyle(document.getElementById('new'));
-            return { doc: document.documentElement.scrollWidth, langRight: Math.round(lang.right), readme: Math.round(document.querySelector('.git-readme').getBoundingClientRect().width),
+            const go = document.getElementById('search-go').getBoundingClientRect();
+            const box = document.querySelector('.git-search-box').getBoundingClientRect();
+            return { goRight: Math.round(go.right), goBelow: go.top >= box.bottom - 1, form: getComputedStyle(document.querySelector('form.git-search')).display,
+                code: getComputedStyle(document.querySelector('form.git-codesearch')).display,
+                doc: document.documentElement.scrollWidth, langRight: Math.round(lang.right), readme: Math.round(document.querySelector('.git-readme').getBoundingClientRect().width),
                 wideScrolls: wide.scrollWidth > wide.clientWidth && getComputedStyle(wide).overflowX === 'auto', color: btn.color, bg: btn.backgroundColor };
         })()`);
         assert.ok(m.langRight <= 390, `#702: the language picker ends on the screen (${m.langRight} px)`);
+        // #915 (12-13): the code search's pill shared .git-search and its display: flex won; Search hung off the screen.
+        assert.strictEqual(m.form, 'grid', `#915: Explore's search is the one-column grid (${m.form})`);
+        assert.ok(m.goRight <= 390 && m.goBelow, `#915: Search ends on the screen, under the box (right ${m.goRight} px)`);
+        assert.strictEqual(m.code, 'flex', 'the code search keeps its pill');
         assert.ok(m.readme <= 390, `#704: the README is the screen's width (${m.readme} px)`);
         assert.strictEqual(m.wideScrolls, true, '#704: a wide block scrolls inside itself');
         assert.strictEqual(m.doc, 390, `no sideways scroll (${m.doc} px)`);

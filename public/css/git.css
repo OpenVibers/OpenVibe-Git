@@ -516,10 +516,12 @@
 .git-commit-rows li { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); min-width: 0; }
 .git-commit-rows li:first-child { border-top: 0; }
 .git-commit-rows code { color: var(--text-muted); flex: none; }
-.git-search { display: flex; align-items: center; gap: 8px; max-width: 720px; min-height: 48px; padding: 0 5px 0 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); margin-bottom: 18px; }
-.git-search:focus-within { border-color: var(--accent); }
-.git-search input { flex: 1; min-width: 0; min-height: 44px; border: 0; outline: 0; background: transparent; color: var(--text-primary); font: inherit; }
-.git-search .ovk-btn { min-height: 38px; border-radius: 999px; }
+/* The code search's pill (server/views/review.js). It shared .git-search with Explore's form, and coming later its
+   display: flex beat Explore's one-column grid: on a phone Search hung off the screen (12-13, UI note #915). */
+.git-codesearch { display: flex; align-items: center; gap: 8px; max-width: 720px; min-height: 48px; padding: 0 5px 0 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-card); margin-bottom: 18px; }
+.git-codesearch:focus-within { border-color: var(--accent); }
+.git-codesearch input { flex: 1; min-width: 0; min-height: 44px; border: 0; outline: 0; background: transparent; color: var(--text-primary); font: inherit; }
+.git-codesearch .ovk-btn { min-height: 38px; border-radius: 999px; }
 .git-results { list-style: none; margin: 0; padding: 0; }
 .git-results li { padding: 10px 14px; border-top: 1px solid var(--border); min-width: 0; }
 .git-results li:first-child { border-top: 0; }
