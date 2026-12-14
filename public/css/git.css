@@ -18,8 +18,11 @@
   overflow-x: clip;
 }
 .git *, .git *::before, .git *::after { box-sizing: border-box; }
-.git a:not(.ovk-btn) { color: inherit; text-decoration: none; }
-.git a:not(.ovk-btn):hover { color: var(--accent); }
+/* Links take their words' colour, under any class rule (12-13, UI note #941: at (0,2,1) this reset beat .git-filter.is-on,
+   so the selected Explore chip was the page's pale grey on the accent, 1.61:1 in Abyss; tabs and About links lost theirs
+   too). :where() leaves it one class strong: any rule written for a link's class wins. */
+.git :where(a:not(.ovk-btn)) { color: inherit; text-decoration: none; }
+.git :where(a:not(.ovk-btn)):hover { color: var(--accent); }
 /* 12-13 (UI note #705): the two rules above reached the kit's buttons too (".git a" outranks ".ovk-btn--primary"), so
    New repository wore the page's text colour on the accent fill (1.6:1 on Abyss's white) and turned accent on accent
    when hovered. Kit buttons keep the kit's own pair. */
@@ -326,7 +329,8 @@
 /* A choice is one row: a small dot, then its name and what it means (the form's label grid and field box are not for it). */
 .git-form .git-radio, .git-radio { display: flex; gap: 12px; align-items: flex-start; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-card); cursor: pointer; min-height: 44px; }
 .git-form .git-radio input, .git-radio input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 1px 0 0; padding: 0; border: 0; border-radius: 50%; background: none; accent-color: var(--accent); }
-.git-radio:has(input:checked) { border-color: var(--accent); }
+/* The chosen tile: an accent-tinted edge and wash, not a bright outline (UI note #940); its radio says which. */
+.git-radio:has(input:checked) { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .git-radio span { display: grid; gap: 2px; min-width: 0; }
 .git-radio small { color: var(--text-muted); font-size: .78rem; }
 .git-owner { display: inline-flex; gap: 4px; align-items: center; padding: 9px 12px; border-radius: 10px; background: var(--bg-input); color: var(--text-secondary); }
