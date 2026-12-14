@@ -124,7 +124,7 @@ function search(r, out, q) {
         const href = `${base(r)}/blob/${encodeURIComponent(r.default_branch)}/${m[1].split('/').map(encodeURIComponent).join('/')}#L${m[2]}`;
         return `<li><a class="git-result-at" href="${href}"><code>${esc(m[1])}</code><span>:${m[2]}</span></a><pre class="git-review-results">${esc(m[3])}</pre></li>`;
     };
-    return wrap(r, 'Search code', `<form class="git-search" method="get" role="search">${ic('code')}<label class="git-sr" for="git-q">Search the default branch</label><input id="git-q" name="q" value="${esc(q)}" placeholder="Search the default branch" required>${submit('Search')}</form>
+    return wrap(r, 'Search code', `<form class="git-codesearch" method="get" role="search">${ic('code')}<label class="git-sr" for="git-q">Search the default branch</label><input id="git-q" name="q" value="${esc(q)}" placeholder="Search the default branch" required>${submit('Search')}</form>
 ${out ? `<section aria-labelledby="git-results-h"><h2 id="git-results-h">${plural(out.results.length, 'result')}${out.truncated ? ' · more matches left out' : ''}</h2><ul class="git-card git-results">${out.results.map(row).join('') || '<li class="git-muted">Nothing matches.</li>'}</ul></section>` : ''}`, 'search');
 }
 
