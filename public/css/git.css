@@ -17,6 +17,10 @@
   min-height: 100vh;
   overflow-x: clip;
 }
+/* Added and removed read on light themes too (12-13, UI notes #916 #917, Bright: the machine card's green sign-in line
+   was #2f9e44 at 3.45:1, and code's property names kept the dark theme's pink, 3.06:1). The darker colours read at 4.5:1
+   or better on every light theme's page, card and code block. */
+[data-theme-mode="light"] .git { --git-add: #116329; --git-del: #a40e26; }
 .git *, .git *::before, .git *::after { box-sizing: border-box; }
 /* Links take their words' colour, under any class rule (12-13, UI note #941: at (0,2,1) this reset beat .git-filter.is-on,
    so the selected Explore chip was the page's pale grey on the accent, 1.61:1 in Abyss; tabs and About links lost theirs
@@ -246,9 +250,9 @@
 .hljs-variable, .hljs-template-variable, .hljs-property { color: #e06c75; }
 .hljs-tag, .hljs-selector-id, .hljs-selector-class { color: #e06c75; }
 .hljs-meta { color: var(--text-secondary); }
-[data-theme-mode="light"] .hljs-keyword, [data-theme-mode="light"] .hljs-selector-tag, [data-theme-mode="light"] .hljs-built_in, [data-theme-mode="light"] .hljs-name { color: #8250df; }
+[data-theme-mode="light"] .hljs-keyword, [data-theme-mode="light"] .hljs-selector-tag, [data-theme-mode="light"] .hljs-built_in, [data-theme-mode="light"] .hljs-name { color: #6639ba; }
 [data-theme-mode="light"] .hljs-title, [data-theme-mode="light"] .hljs-section { color: #0550ae; }
-[data-theme-mode="light"] .hljs-variable, [data-theme-mode="light"] .hljs-tag, [data-theme-mode="light"] .hljs-selector-id { color: #cf222e; }
+[data-theme-mode="light"] .hljs-variable, [data-theme-mode="light"] .hljs-template-variable, [data-theme-mode="light"] .hljs-property, [data-theme-mode="light"] .hljs-tag, [data-theme-mode="light"] .hljs-selector-id, [data-theme-mode="light"] .hljs-selector-class { color: #a40e26; }
 [data-theme-mode="light"] .hljs-number, [data-theme-mode="light"] .hljs-literal, [data-theme-mode="light"] .hljs-type { color: #953800; }
 .git-notice { padding: 10px 12px; border: 1px solid var(--warning); border-radius: 10px; color: var(--warning-text); }
 
