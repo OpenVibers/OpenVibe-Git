@@ -497,7 +497,15 @@ function message({ title, text, link = null, code = null }) {
     return `<div class="git-message"><h1>${esc(title)}</h1><p>${esc(text)}</p>${code ? `<pre class="git-cmd">${esc(code)}</pre>` : ''}${link ? `<a class="ovk-btn ovk-btn--primary" href="${esc(link.href)}">${esc(link.label)}</a>` : ''}</div>`;
 }
 
-const notFound = () => message({ title: 'Not found', text: 'That repository, file or person is not here. It may be private, or the link may be old.', link: { href: '/', label: 'OpenVibe Git' } });
+// The shared not-found card (12-13, the owner, of a not-found page on a phone: "the button styles are lame, need icons, and
+// the overall layout and design for these kinda pages needs overhaul"). kit.css is on every Git page (render/layout.js).
+const notFound = () => kit.gone({
+    status: 404, title: 'Not found', icon: 'link-off',
+    text: 'That repository, file or person is not here. It may be private, or the link may be old.',
+    actions: [{ href: '/', label: 'OpenVibe Git', icon: 'home' }, { href: '/explore', label: 'Explore', icon: 'compass' }, { href: '/new', label: 'New repository', icon: 'plus' }],
+    search: { action: '/explore', name: 'q', placeholder: 'Find a repository', label: 'Find a repository' },
+    report: { href: 'https://openvibe.help/tickets/new?site=git.openvibe.codes', label: 'Report a broken link' },
+});
 
 module.exports = {
     home, explore, repoPage, treePage, repoHead, repoTabs, treeTable, filePage, commitsPage, commitPage, branchesPage, tagsPage,
