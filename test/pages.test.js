@@ -87,6 +87,15 @@ const { boot } = require('./helpers/boot');
         assert.match(views.releasesPage({ row: { owner_username: 'a', name: 'b' }, releases: [], viewer: null }), /No releases yet/);
         assert.match(views.profilePage({ profile: { username: 'nobody', repositories: [] } }), /No public repositories yet/);
 
+        // The sitemap lists every public repository (12-15: it held the newest 50; 26 were in none), past one page of 50.
+        await Promise.all(Array.from({ length: 51 }, (_, i) => t.ctx.repos.create({ actor: sam, name: `bulk-${i}`, description: 'x', visibility: 'public' })));
+        const map = await t.get('/sitemap.xml');
+        assert.strictEqual(map.status, 200);
+        const locs = [...map.text.matchAll(/<loc>[^<]*\/sam\/([a-z0-9-]+)<\/loc>/g)].map((m) => m[1]);
+        assert.ok(locs.includes('phone-first') && locs.includes('bulk-0') && locs.includes('bulk-50'), `every public repository (${locs.length})`);
+        assert.ok(locs.length >= 52, `52 or more (${locs.length})`);
+        assert.ok(!map.text.includes('/new</loc>'), 'not the sign-in page for a new repository');
+
         // No placeholder content anywhere.
         assert.doesNotMatch(home.text, /lorem ipsum/i);
         assert.match(repo.full_name, /sam\/phone-first/);
