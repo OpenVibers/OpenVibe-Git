@@ -42,8 +42,8 @@
 @media (min-width: 900px) { .git-home, .git-explore, .git-repo, .git-file, .git-commits, .git-commit, .git-list-page, .git-insights, .git-profile, .git-new, .git-message { padding: 32px 24px 96px; } }
 
 /* ── Home ─────────────────────────────────────────────── */
-.git-hero { display: grid; gap: 24px; padding: 12px 0 8px; }
-@media (min-width: 900px) { .git-hero { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: 40px; padding: 28px 0 12px; } }
+.git-hero { display: grid; gap: 24px; padding: 0 0 8px; }
+@media (min-width: 900px) { .git-hero { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: center; gap: 40px; padding: 0 0 12px; } }
 .git-kicker { font-size: .8rem; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 8px; }
 .git-lede { color: var(--text-secondary); font-size: clamp(1rem, 2.4vw, 1.15rem); line-height: 1.55; max-width: 38rem; margin-top: 12px; }
 .git-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
