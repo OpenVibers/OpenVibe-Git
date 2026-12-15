@@ -558,11 +558,25 @@ function createPageRoutes(ctx) {
         }
         res.type('text/plain').set('Cache-Control', 'public, max-age=3600').send(llmsFull.body);
     }));
+    // Every public repository (12-15, the owner: "anything not offered to search engines is offered": the sitemap held
+    // the newest 50, so 26 of the network's repositories were in none), with the day it was last pushed. Built at most
+    // once an hour: a listing is 50 a query.
+    let sitemapCache = null;
     r.get('/sitemap.xml', h(async (_req, res) => {
-        const out = await repos.list({ sort: 'new', limit: 50 });
-        const base = config.baseUrl.replace(/\/+$/, '');
-        const urls = ['/', '/explore', '/new', ...out.repositories.map((x) => `/${x.full_name}`)];
-        res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${esc(base + u)}</loc></url>`).join('')}</urlset>`);
+        if (!sitemapCache || Date.now() - sitemapCache.at > 3600000) {
+            const list = [];
+            let cursor = 0;
+            for (let i = 0; i < 100 && cursor != null; i++) {
+                const out = await repos.list({ sort: 'new', limit: 50, cursor });
+                list.push(...out.repositories);
+                cursor = out.next_cursor;
+            }
+            const base = config.baseUrl.replace(/\/+$/, '');
+            const day = (v) => { const d = new Date(v || ''); return Number.isNaN(d.getTime()) ? '' : `<lastmod>${d.toISOString().slice(0, 10)}</lastmod>`; };
+            const urls = [['/', ''], ['/explore', ''], ...list.map((x) => [`/${x.full_name}`, day(x.pushed_at || x.updated_at)])];
+            sitemapCache = { at: Date.now(), xml: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(([u, m]) => `<url><loc>${esc(base + u)}</loc>${m}</url>`).join('')}</urlset>` };
+        }
+        res.type('application/xml').set('Cache-Control', 'public, max-age=3600').send(sitemapCache.xml);
     }));
     r.get('/openapi.json', (_req, res) => {
         res.set('Access-Control-Allow-Origin', '*').json({
