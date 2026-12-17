@@ -560,3 +560,6 @@
 
 /* Task 81 (12-16): the Explore search field shows focus on its box (#1207). */
 .git-search-box:focus-within { outline: 2px solid var(--accent, #3b82f6); outline-offset: 2px; }
+
+/* Task 113 (12-16): the repo tabs wrap instead of clipping Releases at 1024 (#1129). */
+.git-tabs { flex-wrap: wrap; overflow-x: visible; scrollbar-width: auto; }
