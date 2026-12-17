@@ -112,7 +112,7 @@ function explore({ viewer, repositories = [], query = '', filters = {}, next = n
   ${chip('starred', 'Starred', keep({ starred: 1 }), filters.starred)}
 </nav>
 ${repositories.length ? `<ul class="git-cards git-cards--wide">${repositories.map(card).join('')}</ul>` : (filters.mine || filters.starred) && !(viewer && viewer.kind === 'user')
-    ? kit.empty({ icon: 'user', title: filters.starred ? 'Sign in to see your stars' : 'Sign in to see your repositories', text: 'OpenVibe Git keeps stars and repositories on your OpenVibe account.', action: { href: `/auth/login?next=${encodeURIComponent('/explore?' + new URLSearchParams(filters.mine ? { mine: 1 } : { starred: 1 }))}`, label: 'Sign in', icon: 'user' } })
+    ? kit.empty({ icon: 'user', title: filters.starred ? 'Sign in to see your stars' : 'Sign in to see your repositories', text: 'OpenVibe Git keeps stars and repositories on your OpenVibe account.', action: { href: `/auth/login?next=${encodeURIComponent('/explore?' + qs({ ...base, ...(filters.mine ? { mine: 1 } : {}), ...(filters.starred ? { starred: 1 } : {}) }))}`, label: 'Sign in', icon: 'user' } })
     : kit.empty({ icon: 'search', title: 'Nothing matches', text: query ? `No repository matches “${query}”. Try another filter, or make one.` : 'Try another filter, or make one.', action: { href: '/new', label: 'Make a repository', icon: 'plus' } })}
 ${next ? `<a class="ovk-btn ovk-btn--ghost git-more" href="/explore${qs({ ...base, ...(filters.official ? { official: 1 } : {}), ...(filters.mirror ? { mirror: 1 } : {}), ...(filters.mine ? { mine: 1 } : {}), ...(filters.starred ? { starred: 1 } : {}), cursor: next })}">More</a>` : ''}
 </div>`;
