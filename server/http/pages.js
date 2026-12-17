@@ -97,6 +97,24 @@ function createPageRoutes(ctx) {
         } catch { return null; }
     }
 
+    // Explicit discovery routes only; do not turn a repository file, private page or Git transport into a twin.
+    const agentDocs = require('../agent-descriptor');
+    const agentLayer = require('openvibe-shared/agent-layer');
+    r.get('/.well-known/agent.json', (_req, res) => res.set('Cache-Control', 'public, max-age=3600').json(agentLayer.agentManifest(agentDocs.descriptor(config))));
+    r.get(['/docs', '/docs.md'], (req, res) => {
+        const agent = agentDocs.descriptor(config);
+        const canonical = new URL(agent.docs, agent.home).href;
+        const links = agentLayer.linkHeaderTags(canonical, new URL('/llms.txt', agent.home).href);
+        res.set('Link', links.header).vary('Accept');
+        if (req.path.endsWith('.md') || req.query.format === 'markdown' || req.accepts(['html', 'text/markdown']) === 'text/markdown') {
+            res.append('Link', '<' + canonical + '>; rel="canonical"');
+            res.set('Cache-Control', req.path.endsWith('.md') ? 'public, max-age=300' : 'private, max-age=300');
+            return res.type('text/markdown').send(agentDocs.guide + '\n' + agentDocs.forAgents(config));
+        }
+        return page(req, res, '<article class="git-card git-md"><h1>' + esc(agentDocs.title) + '</h1>' + renderMarkdown(agentDocs.guideBody, { headingShift: 1 }) + '</article>',
+            { path: '/docs', title: 'Git API reference', description: agent.purpose, index: true });
+    });
+
     // ── Home ────────────────────────────────────────────────
     r.get('/', h(async (req, res) => {
         const [stats, trending, activity, official, languages] = await Promise.all([
@@ -531,7 +549,7 @@ function createPageRoutes(ctx) {
             'Every page is server-rendered. A public repository is readable at /<owner>/<name>; its files at /<owner>/<name>/tree and /<owner>/<name>/blob (ref and path are query parameters); a ref as a tarball at /<owner>/<name>/archive/<ref>.tar.gz. The API is /api/v1/repos.', '',
             '## Official repositories', '',
             ...official.map((o) => `- [${o.full_name}](${config.baseUrl.replace(/\/+$/, '')}/${o.full_name}): ${o.description || 'The OpenVibe projects.'}`), '',
-            '## Optional', '', `- [Full text (llms-full.txt)](${config.baseUrl.replace(/\/+$/, '')}/llms-full.txt): each official repository's README`, '',
+            agentDocs.forAgents(config), '## Optional', '', `- [Full text (llms-full.txt)](${config.baseUrl.replace(/\/+$/, '')}/llms-full.txt): each official repository's README`, '',
         ];
         res.type('text/plain').send(lines.join('\n'));
     }));
@@ -573,7 +591,7 @@ function createPageRoutes(ctx) {
             }
             const base = config.baseUrl.replace(/\/+$/, '');
             const day = (v) => { const d = new Date(v || ''); return Number.isNaN(d.getTime()) ? '' : `<lastmod>${d.toISOString().slice(0, 10)}</lastmod>`; };
-            const urls = [['/', ''], ['/explore', ''], ...list.map((x) => [`/${x.full_name}`, day(x.pushed_at || x.updated_at)])];
+            const urls = [['/', ''], ['/explore', ''], ['/docs', ''], ...list.map((x) => [`/${x.full_name}`, day(x.pushed_at || x.updated_at)])];
             sitemapCache = { at: Date.now(), xml: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(([u, m]) => `<url><loc>${esc(base + u)}</loc>${m}</url>`).join('')}</urlset>` };
         }
         res.type('application/xml').set('Cache-Control', 'public, max-age=3600').send(sitemapCache.xml);
