@@ -291,6 +291,14 @@ function createPageRoutes(ctx) {
         return res.redirect(303, `/settings/github?${gone ? 'ok=Unlinked' : 'error=Nothing%20was%20linked'}`);
     }));
 
+    r.get('/:owner/:name/settings', h(async (req, res) => {
+        if (!signedIn(req)) return res.redirect(303, loginTo(`/${String(req.params.owner)}/${String(req.params.name)}/settings`));
+        const row = await rowFor(req, res);
+        if (!row) return undefined;
+        if (!repos.isOwner(row, viewer(req))) return page(req, res, views.notFound(), { status: 404, title: 'Not found' });
+        return page(req, res, views.repoSettings({ row }), { title: `Settings for ${row.owner_username}/${row.name}`, index: false });
+    }));
+
     r.get('/:owner/:name', h(async (req, res) => {
         const row = await rowFor(req, res);
         if (!row) return undefined;

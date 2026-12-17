@@ -7,6 +7,18 @@ const { boot } = require('./helpers/boot');
     try {
         const sam = t.asUser('sam');
         const repo = await t.ctx.repos.create({ actor: sam, name: 'phone-first', description: 'A phone-first app.', starter: 'app', visibility: 'public' });
+        const settings = await t.get('/sam/phone-first/settings');
+        assert.strictEqual(settings.status, 303, 'signed-out repository settings redirect to sign-in');
+        assert.strictEqual(settings.headers.get('location'), '/auth/login?next=%2Fsam%2Fphone-first%2Fsettings');
+        const settingsSigned = await t.get('/sam/phone-first/settings', { as: sam });
+        assert.strictEqual(settingsSigned.status, 200);
+        assert.match(settingsSigned.text, /Settings for sam\/phone-first/);
+        const renamedOwner = await t.get('/sam/phone-first/settings', { as: { ...sam, username: 'samuel' } });
+        assert.strictEqual(renamedOwner.status, 200, 'the owner is matched by subject after a rename');
+        const alex = t.asUser('alex');
+        const otherSubject = await t.get('/sam/phone-first/settings', { as: alex });
+        assert.strictEqual(otherSubject.status, 404, 'a different subject cannot open repository settings');
+
         // llms-full.txt (11-28: a 404 to agents): each official repository's README as it is written.
         await t.ctx.store.execute('UPDATE git_repos SET official = true WHERE name = ?', ['phone-first']);
         const full = await t.get('/llms-full.txt');
