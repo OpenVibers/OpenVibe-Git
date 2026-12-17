@@ -31,6 +31,7 @@ const { createChecksIntake } = require('./checks-intake');
 const { createOfficialMirrors } = require('./official');
 const { createSmartHttp, parseGitPath } = require('./git/http-backend');
 const { identify } = require('./auth/git-auth');
+const { createRepoOwner } = require('./auth/repo-owner');
 const { createApi } = require('./http/api');
 const { createPageRoutes } = require('./http/pages');
 const { createReviewRoutes } = require('./http/review');
@@ -69,6 +70,7 @@ function createApp(opts = {}) {
             secureCookies: config.cookies.secure, fetch: fetchImpl, log,
         });
         const ctx = { config, store: s, s, git, github, insights, repos, mirrors, official, sso, githubLinks, log };
+        ctx.repoOwner = opts.repoOwner || createRepoOwner(config, fetchImpl);
         ctx.checks = createChecks({ store: s, log });
         ctx.ci = opts.ci || createCi({ config, store: s, checks: ctx.checks, git, github, repos, log });
         // Publish on OpenVibe.Space (plan §AD.10 step 2): a pushed branch's folder deployed to its owner's site.

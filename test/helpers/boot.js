@@ -44,8 +44,10 @@ async function boot(opts = {}) {
     const testdb = await require('./db').testDb();
     const store = createStore(testdb.db, { now: opts.now });
     const log = { log: () => {}, warn: (...a) => captured.push(a.map(String).join(' ')), error: (...a) => captured.push(a.map(String).join(' ')), info: () => {} };
+    const identities = new Map();
     const { app, ctx } = await createApp({
         config, store, log, reviewServices: opts.reviewServices,
+        repoOwner: async (subject) => identities.get(subject) || Promise.reject(Object.assign(new Error('Account not found'), { status: 403 })),
         fetchImpl: typeof opts.fetchImpl === 'function' ? opts.fetchImpl : undefined,
         lookup: opts.lookup, guard: opts.guard,
     });
@@ -91,7 +93,12 @@ async function boot(opts = {}) {
 
     return {
         base, port, config, store, ctx, network, logs: () => captured.slice(), get, signIn, git, cloneUrl,
-        asUser: (username, extra = {}) => ({ subject: require('./mocks').newSubject(), username, ...extra }),
+        asUser(username, extra = {}) {
+            const account = { subject: require('./mocks').newSubject(), username, ...extra };
+            identities.set(account.subject, account);
+            return account;
+        },
+        identities,
         close: async () => {
             for (const s of sockets) s.destroy();
             await new Promise((resolve) => server.close(resolve));

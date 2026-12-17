@@ -73,22 +73,16 @@ function createApi(ctx) {
         const caller = await callerFor(req);
         if (!caller) return problem(req, res, 401, 'auth.required', 'Sign in to make a repository.');
         const body = req.body || {};
-        // A service (Codes, Run, Link) makes a repository for the person it names in X-OV-Subject; the person's
-        // username is the repository's namespace, so the service says it in owner_username. It must not open a
-        // namespace that already belongs to somebody else.
-        let actor = caller;
-        if (caller.actor_type === 'service') {
-            if (!caller.scopes.has('git.repo.write')) return problem(req, res, 403, 'token.scope', 'This token may only read (git.repo.read).');
-            if (!caller.on_behalf_of) return problem(req, res, 401, 'auth.subject_required', 'Name the person this repository is for in X-OV-Subject.');
-            const username = String(body.owner_username || '').trim().toLowerCase();
-            if (!username) return problem(req, res, 422, 'repo.owner_required', 'owner_username names the person whose repository this is.');
-            const other = await store.maybe('SELECT 1 AS one FROM git_repos WHERE owner_username = ? AND owner_subject IS NOT NULL AND owner_subject <> ? LIMIT 1', [username, caller.on_behalf_of]);
-            if (other) return problem(req, res, 409, 'repo.owner_mismatch', 'That username belongs to another OpenVibe account.');
-            actor = { subject: caller.on_behalf_of, username, actor_type: 'service' };
-        } else if (!caller.username) {
-            return problem(req, res, 401, 'auth.required', 'Sign in to make a repository.');
+        // Body and session names are display hints, never the namespace authority.
+        if (!caller.scopes.has('git.repo.write')) return problem(req, res, 403, 'token.scope', 'This token may only read (git.repo.read).');
+        if (caller.actor_type === 'service' && !caller.on_behalf_of) {
+            return problem(req, res, 401, 'auth.subject_required', 'Name the person this repository is for in X-OV-Subject.');
         }
         try {
+            const actor = await ctx.repoOwner(actingAs(caller).subject);
+            if (body.owner_username != null && String(body.owner_username).toLowerCase() !== actor.username) {
+                return problem(req, res, 409, 'repo.owner_mismatch', 'The account username changed. Refresh it and try again.');
+            }
             const repo = await repos.create({
                 actor, name: body.name, description: body.description, visibility: body.visibility,
                 topics: Array.isArray(body.topics) ? body.topics : [], starter: body.starter,
@@ -100,11 +94,12 @@ function createApi(ctx) {
 
     r.post('/repos/:owner/:name/fork', h(async (req, res) => {
         const caller = await callerFor(req);
-        if (!caller || !caller.username) return problem(req, res, 401, 'auth.required', 'Sign in to fork.');
+        if (!caller || caller.actor_type !== 'user') return problem(req, res, 401, 'auth.required', 'Sign in to fork.');
+        if (!caller.scopes.has('git.repo.write')) return problem(req, res, 403, 'token.scope', 'This token may only read (git.repo.read).');
         const found = await visible(req, req.params.owner, req.params.name);
         if (!found) return problem(req, res, 404, 'repo.not_found', 'No such repository, or it is private.');
         try {
-            const repo = await repos.fork({ source: found.row, actor: caller, name: (req.body || {}).name }, { address: req.ip });
+            const repo = await repos.fork({ source: found.row, actor: await ctx.repoOwner(caller.subject), name: (req.body || {}).name }, { address: req.ip });
             return res.status(201).json(repo);
         } catch (err) { return fail(req, res, err); }
     }));
@@ -439,7 +434,7 @@ function createApi(ctx) {
     r.get('/activity', h(async (req, res) => res.json({ events: await repos.activity(req.query.limit) })));
     r.get('/profile/:username', h(async (req, res) => {
         const profile = await repos.profile(String(req.params.username).toLowerCase(), { viewer: await viewerFor(req) });
-        if (!profile) return problem(req, res, 404, 'profile.not_found', 'No such person.');
+        if (!profile) return problem(req, res, 404, 'profile.not_found', 'No such Git namespace.');
         return res.json(profile);
     }));
 

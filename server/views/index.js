@@ -463,8 +463,8 @@ ${repoTabs(row, 'insights')}
 
 // ── Profile, new, messages ───────────────────────────────────
 function profilePage({ profile }) {
-    return `<div class="git-profile"><header class="git-profile-head"><span class="git-avatar git-avatar--big">${esc(initials(profile.username))}</span><div><h1>@${esc(profile.username)}</h1><p>${plural(profile.repositories.length, 'public repository', 'public repositories')} on OpenVibe Git.</p></div></header>
-${profile.repositories.length ? `<ul class="git-cards git-cards--wide">${profile.repositories.map(card).join('')}</ul>` : kit.empty({ icon: 'code', title: 'No public repositories yet', text: 'When this person makes one public it appears here.' })}</div>`;
+    return `<div class="git-profile"><header class="git-profile-head"><span class="git-avatar git-avatar--big">${esc(initials(profile.username))}</span><div><h1>Git namespace: ${esc(profile.username)}</h1><p>${plural(profile.repositories.length, 'public repository', 'public repositories')} on OpenVibe Git.</p></div></header>
+${profile.repositories.length ? `<ul class="git-cards git-cards--wide">${profile.repositories.map(card).join('')}</ul>` : kit.empty({ icon: 'code', title: 'No public repositories yet', text: 'Public repositories in this namespace appear here.' })}</div>`;
 }
 
 function newPage({ viewer, values = {}, error = null }) {
@@ -473,7 +473,7 @@ function newPage({ viewer, values = {}, error = null }) {
 <header class="git-page-head"><h1>New repository</h1><p>One screen: a name, who can see it, and how it starts. No card, no second account.</p></header>
 ${error ? `<p class="git-error" role="alert">${esc(error)}</p>` : ''}
 <form method="post" action="/new" class="git-form git-form--new">
-  <label class="git-field"><span>Owner</span><span class="git-owner">${esc(viewer && viewer.username ? viewer.username : 'you')} <i>/</i></span></label>
+  <label class="git-field"><span>Owner</span><span class="git-owner">Your OpenVibe account</span><small>The repository URL is assigned on save and stays the same if you rename your account.</small></label>
   <label class="git-field"><span>Repository name</span><input name="name" required maxlength="100" pattern="[a-z0-9][a-z0-9._-]*" value="${v('name')}" placeholder="my-project" autocapitalize="none" autocomplete="off" spellcheck="false"><small>Lower-case letters, digits, dots, dashes and underscores. Never ends in .git.</small></label>
   <label class="git-field"><span>Description</span><input name="description" maxlength="500" value="${v('description')}" placeholder="What it is, in a line."></label>
   <fieldset class="git-field"><legend>Who can see it</legend><label class="git-radio"><input type="radio" name="visibility" value="public"${v('visibility', 'public') === 'public' ? ' checked' : ''}> <span><b>Public</b><small>Anyone can read and clone it. It appears in Explore.</small></span></label><label class="git-radio"><input type="radio" name="visibility" value="private"${v('visibility') === 'private' ? ' checked' : ''}> <span><b>Private</b><small>Only you. Clone over HTTPS with your token.</small></span></label></fieldset>

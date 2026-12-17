@@ -143,7 +143,7 @@ function createPageRoutes(ctx) {
         try {
             const starter = values.starter === 'mirror' ? 'empty' : (values.starter || 'empty');
             const repo = await repos.create({
-                actor: viewer(req), name: values.name, description: values.description,
+                actor: await ctx.repoOwner(viewer(req).subject), name: values.name, description: values.description,
                 visibility: values.visibility === 'private' ? 'private' : 'public', starter,
                 mirrorUrl: values.starter === 'mirror' ? values.mirror_url : null,
             }, { address: req.ip });
@@ -157,7 +157,7 @@ function createPageRoutes(ctx) {
     r.get('/@:username', h(async (req, res) => {
         const profile = await repos.profile(String(req.params.username).toLowerCase(), { viewer: viewer(req) });
         if (!profile) return page(req, res, views.notFound(), { status: 404, title: 'Not found' });
-        return page(req, res, views.profilePage({ profile }), { title: `@${profile.username}`, description: `@${profile.username}'s public repositories on OpenVibe Git.` });
+        return page(req, res, views.profilePage({ profile }), { title: `Git namespace: ${profile.username}`, description: `Public repositories in the ${profile.username} Git namespace.` });
     }));
 
     // ── Your computers, published through Link (G3) ──────────
@@ -467,7 +467,7 @@ function createPageRoutes(ctx) {
         const row = await rowFor(req, res);
         if (!row) return undefined;
         try {
-            const forked = await repos.fork({ source: row, actor: viewer(req) }, { address: req.ip });
+            const forked = await repos.fork({ source: row, actor: await ctx.repoOwner(viewer(req).subject) }, { address: req.ip });
             return res.redirect(303, `/${forked.full_name}`);
         } catch (err) {
             return page(req, res, views.message({ title: 'The fork was not made', text: err.message, link: { href: `/${row.owner_username}/${row.name}`, label: 'Back to the repository' } }), { status: err.status || 422 });
