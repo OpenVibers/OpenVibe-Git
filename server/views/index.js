@@ -138,6 +138,12 @@ function repoTabs(row, active, ref) {
     return `<nav class="git-tabs" aria-label="Repository">${tabs.map(([key, label, href]) => `<a class="git-tab${active === key ? ' is-on' : ''}" href="${esc(href)}${key === 'commits' && ref ? qs({ ref }) : ''}"${active === key ? ' aria-current="page"' : ''}>${esc(label)}</a>`).join('')}</nav>`;
 }
 
+const RETIRED_REPOS = new Map([
+    ['openvibers/openvibe.realtime', { text: 'Retired. The Realtime call service now lives in OpenVibe.Live.', href: 'https://openvibe.live', label: 'OpenVibe.Live' }],
+]);
+function retiredRepo(row) {
+    return RETIRED_REPOS.get(`${String(row.owner_username || '').toLowerCase()}/${String(row.name || '').toLowerCase()}`) || null;
+}
 function repoHead({ row, viewer, starred, watching, forkOf, machines = null, cloneRequest = null }) {
     const signedIn = viewer && viewer.kind === 'user';
     const base = `/${row.owner_username}/${row.name}`;
@@ -147,11 +153,12 @@ function repoHead({ row, viewer, starred, watching, forkOf, machines = null, clo
     const watchAction = signedIn
         ? `<form method="post" action="${base}/watch" class="git-inline"><button class="ovk-btn ovk-btn--ghost${watching ? ' is-on' : ''}" type="submit" aria-pressed="${watching ? 'true' : 'false'}">${icon('bell')} Watch <b>${row.watchers}</b></button></form>`
         : `<span class="ovk-btn ovk-btn--ghost is-off">${icon('bell')} Watch <b>${row.watchers}</b></span>`;
+    const retired = retiredRepo(row);
     return `<header class="git-repo-head">
-  <p class="git-crumb"><a href="/">Repositories</a> ${icon('chevron')} <a href="/${esc(row.owner_username)}">${esc(row.owner_username)}</a> ${icon('chevron')} <b>${esc(row.name)}</b>${row.visibility === 'private' ? ' <span class="git-chip git-chip--private">private</span>' : ''}${row.official ? ' <span class="git-chip">official</span>' : ''}</p>
+  <p class="git-crumb"><a href="/">Repositories</a> ${icon('chevron')} <a href="/${esc(row.owner_username)}">${esc(row.owner_username)}</a> ${icon('chevron')} <b>${esc(row.name)}</b>${retired ? ' <span class="git-chip git-chip--retired">retired</span>' : ''}${row.visibility === 'private' ? ' <span class="git-chip git-chip--private">private</span>' : ''}${row.official ? ' <span class="git-chip">official</span>' : ''}</p>
   <div class="git-repo-title">
     <div><h1>${esc(row.owner_username)}<span>/</span>${esc(row.name)}</h1>
-    <p class="git-desc">${esc(row.description || 'No description yet.')}</p>
+    <p class="git-desc">${esc(retired ? retired.text : (row.description || 'No description yet.'))}${retired ? ` <a href="${retired.href}">${retired.label}</a>` : ''}</p>
     ${row.topics && row.topics.length ? `<ul class="git-topics">${row.topics.map((t) => `<li><a href="/explore?q=${encodeURIComponent(t)}">${esc(t)}</a></li>`).join('')}</ul>` : ''}
     ${forkOf ? `<p class="git-forked">Forked from <a href="/${esc(forkOf)}">${esc(forkOf)}</a>.</p>` : ''}
     </div>
