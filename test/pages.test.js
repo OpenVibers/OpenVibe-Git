@@ -22,7 +22,7 @@ const { boot } = require('./helpers/boot');
         assert.match(home.text, /<h1>Git for OpenVibe<\/h1>/);
         assert.match(home.text, /application\/ld\+json/);
         assert.match(home.text, /phone-first/);
-        assert.match(home.text, /New repository/);
+        assert.match(home.text, /href="\/auth\/login\?next=%2Fnew"[^>]*>[\s\S]{0,120}?Sign in to create a repository/);
 
         const explore = await t.get('/explore?q=phone');
         assert.equal(explore.status, 200);
