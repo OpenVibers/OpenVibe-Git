@@ -32,7 +32,7 @@ function home({ viewer, stats, trending = [], activity = [], official = [], base
     <h1>Git for OpenVibe</h1>
     <p class="git-lede">Host code with your OpenVibe account, browse it, mirror GitHub, and clone it to your computer with Link. Every push is git's own; every page is ours.</p>
     <div class="git-actions">
-      <a class="ovk-btn ovk-btn--primary" href="${signedIn ? '/new' : '/auth/login?next=%2Fnew'}">${icon('plus')} New repository</a>
+      <a class="ovk-btn ovk-btn--primary" href="${signedIn ? '/new' : '/auth/login?next=%2Fnew'}">${icon('plus')} ${signedIn ? 'New repository' : 'Sign in to create a repository'}</a>
       <a class="ovk-btn ovk-btn--ghost" href="/explore">${icon('search')} Explore</a>
       ${signedIn ? `<a class="ovk-btn ovk-btn--ghost" href="/machines">${icon('computer')} Your computers</a>` : ''}
     </div>
@@ -69,7 +69,7 @@ function home({ viewer, stats, trending = [], activity = [], official = [], base
 <section class="git-cta">
   <h2>Your code, on OpenVibe</h2>
   <p>Make a repository in one screen: empty, an OpenVibe app with the shared navbar, a static site, or imported from a public GitHub URL. Clone it over HTTPS in one tap, or send it to your computer with Link.</p>
-  <a class="ovk-btn ovk-btn--primary" href="${signedIn ? '/new' : '/auth/login?next=%2Fnew'}">${icon('plus')} New repository</a>
+  <a class="ovk-btn ovk-btn--primary" href="${signedIn ? '/new' : '/auth/login?next=%2Fnew'}">${icon('plus')} ${signedIn ? 'New repository' : 'Sign in to create a repository'}</a>
 </section>
 </div>`;
 }

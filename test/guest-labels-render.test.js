@@ -1,0 +1,10 @@
+'use strict';
+const assert = require('assert');
+const views = require('../server/views');
+const { layout } = require('../server/render/layout');
+const home = views.home({ viewer: { kind: 'anonymous' }, stats: {}, trending: [], activity: [], official: [], baseUrl: 'https://git.test' });
+assert.ok(home.includes('Sign in to create a repository'));
+assert.ok(!/> New repository/.test(home));
+const doc = layout({ viewer: { kind: 'anonymous' }, config: { baseUrl: 'https://git.test' }, title: 'Home', path: '/', body: home, decision: { indexable: false } });
+assert.ok(doc.includes('New (sign in)'), 'nav says the New link needs an account');
+console.log('guest-labels-render: ok');

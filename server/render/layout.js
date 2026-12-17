@@ -60,11 +60,11 @@ function layout(o) {
         service: 'git',
         brand: { sub: 'git', tld: 'codes' },
         apiBase: NETWORK_URL,
-        links: NAV.map((l) => ({ ...l, active: l.href === active || (l.href !== '/' && pathNow.startsWith(`${l.href}/`)) })),
+        links: NAV.map((l) => ({ ...l, label: l.href === '/new' && !signedIn ? 'New (sign in)' : l.label, active: l.href === active || (l.href !== '/' && pathNow.startsWith(`${l.href}/`)) })),
         appBar: [
             { label: 'Repositories', href: '/', icon: 'fa-code' },
             { label: 'Explore', href: '/explore', icon: 'fa-magnifying-glass' },
-            { label: 'New', href: '/new', icon: 'fa-plus' },
+            { label: signedIn ? 'New' : 'New (sign in)', href: '/new', icon: 'fa-plus' },
         ],
         silentLogin: `${String(config.baseUrl).replace(/\/+$/, '')}/auth/login?silent=1&next={url}`,
         sessionUrl: '/auth/me',
