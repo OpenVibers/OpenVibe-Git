@@ -95,6 +95,7 @@ function activityRow(e) {
 function explore({ viewer, repositories = [], query = '', filters = {}, next = null, languages = [] }) {
     const chip = (key, label, href, on) => `<a class="git-filter${on ? ' is-on' : ''}" href="${esc(href)}">${esc(label)}</a>`;
     const base = { q: query, sort: filters.sort || 'trending', language: filters.language || '' };
+    const returnTo = `/explore${qs({ ...base, ...(filters.official ? { official: 1 } : {}), ...(filters.mirror ? { mirror: 1 } : {}), ...(filters.mine ? { mine: 1 } : {}), ...(filters.starred ? { starred: 1 } : {}) })}`;
     const keep = (extra) => `/explore${qs({ ...base, ...extra, official: undefined, mirror: undefined, mine: undefined, starred: undefined, ...(extra.official ? { official: 1 } : {}), ...(extra.mirror ? { mirror: 1 } : {}), ...(extra.mine ? { mine: 1 } : {}), ...(extra.starred ? { starred: 1 } : {}) })}`;
     return `<div class="git-explore">
 <header class="git-page-head"><h1>Explore</h1><p>Every public repository on OpenVibe Git. Official projects, mirrors of GitHub, and what people are making.</p></header>
@@ -112,7 +113,7 @@ function explore({ viewer, repositories = [], query = '', filters = {}, next = n
   ${chip('starred', 'Starred', keep({ starred: 1 }), filters.starred)}
 </nav>
 ${repositories.length ? `<ul class="git-cards git-cards--wide">${repositories.map(card).join('')}</ul>` : (filters.mine || filters.starred) && !(viewer && viewer.kind === 'user')
-    ? kit.empty({ icon: 'user', title: filters.starred ? 'Sign in to see your stars' : 'Sign in to see your repositories', text: 'OpenVibe Git keeps stars and repositories on your OpenVibe account.', action: { href: `/auth/login?next=${encodeURIComponent('/explore?' + qs({ ...base, ...(filters.mine ? { mine: 1 } : {}), ...(filters.starred ? { starred: 1 } : {}) }))}`, label: 'Sign in', icon: 'user' } })
+    ? kit.empty({ icon: 'user', title: filters.starred ? 'Sign in to see your stars' : 'Sign in to see your repositories', text: 'OpenVibe Git keeps stars and repositories on your OpenVibe account.', action: { href: `/auth/login?next=${encodeURIComponent(returnTo)}`, label: 'Sign in', icon: 'user' } })
     : kit.empty({ icon: 'search', title: 'Nothing matches', text: query ? `No repository matches “${query}”. Try another filter, or make one.` : 'Try another filter, or make one.', action: { href: '/new', label: 'Make a repository', icon: 'plus' } })}
 ${next ? `<a class="ovk-btn ovk-btn--ghost git-more" href="/explore${qs({ ...base, ...(filters.official ? { official: 1 } : {}), ...(filters.mirror ? { mirror: 1 } : {}), ...(filters.mine ? { mine: 1 } : {}), ...(filters.starred ? { starred: 1 } : {}), cursor: next })}">More</a>` : ''}
 </div>`;
