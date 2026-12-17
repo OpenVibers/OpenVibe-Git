@@ -292,6 +292,12 @@ function websiteBlock(row, w, base) {
     </div>`;
 }
 
+function repoSettings({ row }) {
+    return `<section class="git-article"><h1>Settings for ${row.owner_username}/${row.name}</h1>
+<p>This repository's settings are kept with its owner account. Use the repository page for its branches, mirrors and access, or link a GitHub token for private mirrors and imports.</p>
+<ul><li><a href="/${row.owner_username}/${row.name}">Back to the repository</a></li><li><a href="/settings/github">Linked GitHub token</a></li></ul></section>`;
+}
+
 function repoPage({ row, viewer, starred, watching, forkOf, tree, readme, card, languages, isOwner = false, machines = null, cloneRequest = null, website = null, websiteOn = false }) {
     const base = `/${row.owner_username}/${row.name}`;
     const crumbs = [{ name: row.name, path: '' }, ...String(tree.path || '').split('/').filter(Boolean).map((seg, i, all) => ({ name: seg, path: all.slice(0, i + 1).join('/') }))];
@@ -518,6 +524,6 @@ const notFound = () => kit.gone({
 });
 
 module.exports = {
-    home, explore, repoPage, treePage, repoHead, repoTabs, treeTable, filePage, commitsPage, commitPage, branchesPage, tagsPage,
+    home, explore, repoSettings, repoPage, treePage, repoHead, repoTabs, treeTable, filePage, commitsPage, commitPage, branchesPage, tagsPage,
     releasesPage, contributorsPage, insightsPage, profilePage, newPage, message, notFound, githubCard, card,
 };

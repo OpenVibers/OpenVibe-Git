@@ -292,7 +292,11 @@ function createPageRoutes(ctx) {
     }));
 
     r.get('/:owner/:name/settings', h(async (req, res) => {
-        return res.redirect(303, signedIn(req) ? '/settings/github' : loginTo('/settings/github'));
+        if (!signedIn(req)) return res.redirect(303, loginTo(`/${String(req.params.owner)}/${String(req.params.name)}/settings`));
+        const row = await rowFor(req, res);
+        if (!row) return undefined;
+        if (row.owner_username !== viewer(req).username) return page(req, res, views.notFound(), { status: 404, title: 'Not found' });
+        return page(req, res, views.repoSettings({ row }), { title: `Settings for ${row.owner_username}/${row.name}`, index: false });
     }));
 
     r.get('/:owner/:name', h(async (req, res) => {
