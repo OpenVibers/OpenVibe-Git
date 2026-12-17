@@ -3,8 +3,9 @@ const assert=require('assert'),fs=require('fs'),os=require('os'),path=require('p
 const h=require('openvibe-shared/browser-harness');
 if(process.env.OV_SKIP_BROWSER==='1'||!h.findChrome()){console.log('explore-tablet-chrome: skipped (no Chrome)');process.exit(0)}
 const css=fs.readFileSync(path.join(__dirname,'..','public','css','git.css'),'utf8');
-const view=fs.readFileSync(path.join(__dirname,'..','server','views','index.js'),'utf8');
-assert.ok(view.includes('git-chip--retired')&&view.includes('Retired. The Realtime call service now lives in OpenVibe.Live.')&&view.includes("href="${retired.href}""),'retired Realtime chip and Live link render from repoHead');
+const views=require('../server/views');
+const retired=views.repoHead({ row: { owner_username: 'openvibers', name: 'openvibe.realtime', description: '', visibility: 'public', stars: 0, watchers: 0, forks: 0, official: false, topics: [], pushed_at: new Date(0).toISOString() }, viewer: null, starred: false, watching: false, forkOf: null });
+assert.ok(retired.includes('git-chip--retired') && retired.includes('Retired. The Realtime call service now lives in OpenVibe.Live.') && retired.includes('href="https://openvibe.live"'), 'retired Realtime chip and Live link render from repoHead');
 
 const cards=Array.from({length:5},(_,i)=>`<li class="git-card"><a href="/o/r${i}"><span class="git-card-top"><span class="git-avatar">x</span><span class="git-card-name"><b>openvibers/repository-${i}</b><small>A reasonably long description for the grid</small></span></span></a></li>`).join('');
 const page=`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>:root{--border:#2c3d5c;--bg-secondary:#111a2b;--bg-hover:#17243a;--accent:#3b82f6;--text-muted:#94a3b8}.git-avatar{width:32px;height:32px;background:#222}</style><link rel="stylesheet" href="/g.css"></head><body style="margin:0"><ul class="git-cards git-cards--wide">${cards}</ul></body></html>`;
