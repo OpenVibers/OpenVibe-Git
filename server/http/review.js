@@ -31,11 +31,11 @@ function createReviewRoutes(ctx, api = false) {
     for (const [segment,kind] of [['changes','change'],['issues','issue']]) {
         r.get(`${prefix}/${segment}`,h(async (req,res) => { const {row,viewer}=await context(req); const items=await review.list(row,kind,viewer); return api ? res.json({[segment]:items}) : page(req,res,views.list(row,kind,items),viewer); }));
         if (!api) r.get(`${prefix}/${segment}/new`,h(async (req,res) => { const {row,viewer}=await context(req); return page(req,res,views.form(row,kind),viewer); }));
-        r.post(`${prefix}/${segment}`,h(async (req,res) => { const {row,actor,viewer}=await context(req); const item=await review.create(row,kind,req.body,actor,viewer); return api ? res.status(201).json(item) : res.redirect(303,`/${row.owner_username}/${row.name}/${segment}/${item.number}`); }));
+        r.post(`${prefix}/${segment}`,h(async (req,res) => { const {row,actor,viewer}=await context(req); const item=await review.create(row,kind,req.body,actor,viewer,req.ip); return api ? res.status(201).json(item) : res.redirect(303,`/${row.owner_username}/${row.name}/${segment}/${item.number}`); }));
         r.get(`${prefix}/${segment}/:number`,h(async (req,res) => { const {row,actor,viewer}=await context(req); const item=await review.get(row,kind,req.params.number,viewer); const out=kind === 'change' ? await review.detail(row,item,viewer) : item; const canWrite=!!actor && ctx.repos.isOwner(row,viewer); return api ? res.json(out) : page(req,res,kind === 'change' ? views.change(row,out,canWrite,!!actor) : views.issue(row,item,canWrite,!!actor),viewer); }));
         r.post(`${prefix}/${segment}/:number/:op`,(req,res,next) => ['merge','summary'].includes(req.params.op) ? expensive(req,res,next) : next(),h(async (req,res) => {
             const {row,actor,viewer}=await context(req);
-            const out=await plumbing.locked(row,async () => { const item=await review.get(row,kind,req.params.number,viewer); return review.action(row,kind,item,req.params.op,req.body,actor,viewer); });
+            const out=await plumbing.locked(row,async () => { const item=await review.get(row,kind,req.params.number,viewer); return review.action(row,kind,item,req.params.op,req.body,actor,viewer,req.ip); });
             return api ? res.json(out) : res.redirect(303,`/${row.owner_username}/${row.name}/${segment}/${req.params.number}`);
         }));
     }

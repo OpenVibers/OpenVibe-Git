@@ -37,7 +37,7 @@ function createReviews(ctx, services) {
         for (const row of rows) { try { await sourceFor(r, row, viewer); result.push(row); } catch (e) { if (e.status !== 404) throw e; } }
         return result;
     }
-    async function create(r, kind, body, a, viewer) {
+    async function create(r, kind, body, a, viewer, ip) {
         auth(a);
         const title = text(body.title, 200), description = text(body.body || '', 10000, false), id = s.newId(kind === 'change' ? 'chg' : 'iss');
         if (kind === 'change') {
@@ -56,7 +56,7 @@ function createReviews(ctx, services) {
         } else {
             await s.execute('INSERT INTO git_issues (id,repo_id,title,body,author) VALUES (?,?,?,?,?)', [id,r.id,title,description,actorId(a)]);
         }
-        await queue('thread', { kind, id, message: `${title}\n\n${description}`, subject: actorId(a) });
+        await queue('thread', { kind, id, message: `${title}\n\n${description}`, subject: actorId(a), ...(ip ? { ip } : {}) });
         return await s.one(`SELECT * FROM ${table(kind)} WHERE id = ?`, [id]);
     }
     async function retain(r,c,diff) {
@@ -75,7 +75,7 @@ function createReviews(ctx, services) {
         const verdict = await checks.mergeable(r, diff.head, { repoId: source.id });
         return { change: c, diff, comments, approvals, ...verdict, summary: summary ? summary.result : null };
     }
-    async function action(r, kind, item, op, body, a, viewer) {
+    async function action(r, kind, item, op, body, a, viewer, ip) {
         auth(a);
         if (op === 'close') {
             if (item.author !== actorId(a)) write(r,a);
@@ -102,7 +102,7 @@ function createReviews(ctx, services) {
                 if (!file || !file.lines.some((l) => l[`${body.side}_line`] === Number(body.line))) throw fail(422, 'Line is not in this diff');
                 const message = text(body.message,4000), id = s.newId('comment');
                 await s.execute('INSERT INTO git_change_comments (id,change_id,author,head_sha,path,line,side,message) VALUES (?,?,?,?,?,?,?,?)', [id,item.id,actorId(a),head,body.path,Number(body.line),body.side,message]);
-                await queue('comment', { kind:'change', id:item.id, subject:actorId(a), message:`${body.path}:${body.line} (${body.side}, ${head})\n${message}` });
+                await queue('comment', { kind:'change', id:item.id, subject:actorId(a), message:`${body.path}:${body.line} (${body.side}, ${head})\n${message}`, ...(ip ? { ip } : {}) });
                 await notify(r,item,'commented on',a);
             } else if (op === 'approve') {
                 await s.execute('INSERT INTO git_change_reviews (change_id,author,head_sha) VALUES (?,?,?) ON CONFLICT DO NOTHING', [item.id,actorId(a),head]);
@@ -147,7 +147,7 @@ function createReviews(ctx, services) {
                     const item = await s.one(`SELECT * FROM ${table(p.kind)} WHERE id = ?`, [p.id]);
                     let thread = item.thread_id;
                     if (!thread) { thread = await services.thread(p.kind,item.id); await s.execute(`UPDATE ${table(p.kind)} SET thread_id = ? WHERE id = ?`, [thread,item.id]); }
-                    await services.comment(thread,p.message,p.subject);
+                    await services.comment(thread,p.message,p.subject,p.ip);
                 }
                 await s.execute('UPDATE git_review_outbox SET delivered_at = ? WHERE id = ?', [s.iso(),job.id]);
             } catch { await s.execute('UPDATE git_review_outbox SET attempts = attempts + 1 WHERE id = ?', [job.id]); }
