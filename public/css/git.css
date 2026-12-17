@@ -557,3 +557,6 @@
 .git-check--success { color: var(--git-add, #3a9); }
 .git-check--failure, .git-check--error, .git-check--timed_out { color: var(--git-del, #c55); }
 .git-check--running, .git-check--queued { color: var(--text-muted); }
+
+/* Task 81 (12-16): the Explore search field shows focus on its box (#1207). */
+.git-search-box:focus-within { outline: 2px solid var(--accent, #3b82f6); outline-offset: 2px; }
