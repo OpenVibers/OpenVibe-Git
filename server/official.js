@@ -97,7 +97,7 @@ function createOfficialMirrors({ store, repos, config, github, log = console, cl
                 name,
                 mirrorUrl: repo.clone_url || `https://github.com/${full}.git`,
                 mirrorInfo: info,
-            });
+            }, { system: true });
             return { created: true };
         } catch (err) {
             if (err && err.status === 409) return { existing: true, row: await repos.getRow(settings.owner, name) };

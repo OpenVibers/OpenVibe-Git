@@ -19,10 +19,6 @@ const { boot } = require('./helpers/boot');
         assert.equal(nameless.status, 401);
         assert.equal(nameless.json().code, 'auth.subject_required');
 
-        const unnamedOwner = await t.get('/api/v1/repos', { bearer: service, headers: { 'x-ov-subject': ada.subject }, json: { name: 'ada-site' } });
-        assert.equal(unnamedOwner.status, 422);
-        assert.equal(unnamedOwner.json().code, 'repo.owner_required');
-
         const made = await t.get('/api/v1/repos', {
             bearer: service, headers: { 'x-ov-subject': ada.subject },
             json: { name: 'ada-site', owner_username: 'Ada', description: 'Made from Codes.', visibility: 'private' },
@@ -50,6 +46,24 @@ const { boot } = require('./helpers/boot');
         assert.equal(profile.json().repositories[0].full_name, 'ada/ada-site');
         const anonymous = await t.get('/api/v1/profile/ada', { bearer: service });
         assert.equal(anonymous.json().repositories.length, 0, 'nothing of ada\'s is public yet');
+
+        // Resolve by subject after a rename, while old sessions and repository URLs remain usable.
+        t.identities.set(ada.subject, { subject: ada.subject, username: 'adadev' });
+        t.identities.set(bob.subject, { subject: bob.subject, username: 'ada' });
+        const fresh = await t.get('/api/v1/repos', {
+            bearer: service, headers: { 'x-ov-subject': ada.subject }, json: { name: 'new-name' },
+        });
+        assert.equal(fresh.status, 201, fresh.text);
+        assert.equal(fresh.json().full_name, 'adadev/new-name');
+        // The current account 'ada' may create repositories, but cannot inherit the old Git namespace.
+        const reassigned = await t.get('/api/v1/repos', {
+            bearer: service, headers: { 'x-ov-subject': bob.subject }, json: { name: 'new-project' },
+        });
+        assert.equal(reassigned.status, 201, reassigned.text);
+        assert.equal(reassigned.json().full_name, `u-${bob.subject.slice(4).toLowerCase()}/new-project`);
+        const mine = await t.get('/api/v1/repos?mine=1', { bearer: service, headers: { 'x-ov-subject': ada.subject } });
+        assert.deepStrictEqual(mine.json().repositories.map((r) => r.full_name).sort(), ['ada/ada-site', 'adadev/new-name']);
+        assert.equal((await t.get('/api/v1/repos/ada/ada-site', { as: ada })).status, 200, 'old valid session still works');
 
         // A Git token for the person's session: theirs, not the service's.
         const minted = await t.get('/api/v1/tokens', {

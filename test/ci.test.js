@@ -28,10 +28,10 @@ const ok = (body, status = 200) => ({ ok: status >= 200 && status < 300, status,
     try {
         const owner = t.asUser('openvibers');
         const make = async (name) => {
-            await t.ctx.repos.create({ actor: owner, name, starter: 'static', visibility: 'public' });
+            await t.ctx.repos.create({ actor: { username: 'openvibers', subject: null }, name, starter: 'static', visibility: 'public' }, { system: true });
             const row = await t.ctx.repos.getRow('openvibers', name);
             const full = `OpenVibers/${name}`;
-            await t.store.execute('UPDATE git_repos SET github_full_name = ?, mirror_url = ? WHERE id = ?', [full, `https://github.com/${full}.git`, row.id]);
+            await t.store.execute('UPDATE git_repos SET github_full_name = ?, mirror_url = ?, owner_subject = ? WHERE id = ?', [full, `https://github.com/${full}.git`, owner.subject, row.id]);
             const head = await t.ctx.git.resolveCommit('openvibers', name, 'main');
             const fresh = await t.ctx.repos.getRow('openvibers', name);
             await t.ctx.ci.registerRepos([{ full_name: full, install_command: 'npm ci --no-audit --no-fund', test_command: 'npm test', timeout_seconds: 60 }]);

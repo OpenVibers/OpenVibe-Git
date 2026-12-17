@@ -5,7 +5,7 @@
  * the handful of queries the home and explore pages need. Git objects stay in server/git/store.js; this module
  * is the database side plus the decisions that are ours (visibility, ownership, official repositories).
  */
-const { validName, validRepo } = require('./git/refs');
+const { validName, validOwner, validRepo } = require('./git/refs');
 const { starterFiles } = require('./starters');
 const { seal, open } = require('./crypto');
 
@@ -95,21 +95,46 @@ function createRepos({ store, config, git, github, insights, log = console }) {
         } catch (err) { log.warn('[OpenVibe.Git] audit not recorded:', err.message); }
     }
 
-    async function create({ actor, name, description = '', visibility = 'public', topics = [], starter = 'empty', mirrorUrl = null, mirrorInfo = null }, { address = null } = {}) {
-        const owner = String(actor.username || '').toLowerCase();
+    async function namespaceFor(actor, system = false) {
+        const desired = String(actor.username || '').toLowerCase();
+        if (!validOwner(desired)) throw Object.assign(new Error('A valid repository namespace is required.'), { status: 422 });
+        const claim = async (slug, subject, systemOnly) => {
+            await store.execute(
+                'INSERT INTO git_repo_namespaces(slug, owner_subject, system_only) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+                [slug, subject, systemOnly],
+            );
+            const row = await store.maybe('SELECT owner_subject, system_only FROM git_repo_namespaces WHERE slug = ?', [slug]);
+            return row && row.owner_subject === subject && row.system_only === systemOnly;
+        };
+        if (system) {
+            if (actor.subject || !config.officialOwners.includes(desired) || !await claim(desired, null, true)) {
+                throw Object.assign(new Error('Official Git namespace unavailable.'), { status: 409 });
+            }
+            return desired;
+        }
+        if (!/^usr_[0-9A-HJKMNP-TV-Z]{26}$/.test(actor.subject || '')) {
+            throw Object.assign(new Error('An active OpenVibe account is required.'), { status: 403 });
+        }
+        const fallback = 'u-' + actor.subject.slice(4).toLowerCase();
+        if (!config.officialOwners.includes(desired) && !/^u-[0-9a-hjkmnp-tv-z]{26}$/.test(desired)
+            && await claim(desired, actor.subject, false)) return desired;
+        if (await claim(fallback, actor.subject, false)) return fallback;
+        throw Object.assign(new Error('Repository namespace unavailable.'), { status: 409 });
+    }
+
+    async function create({ actor, name, description = '', visibility = 'public', topics = [], starter = 'empty', mirrorUrl = null, mirrorInfo = null }, { address = null, system = false } = {}) {
         const repoName = String(name || '').toLowerCase();
-        if (!validName(owner)) throw Object.assign(new Error('A signed-in OpenVibe username is required.'), { status: 403 });
         if (!validName(repoName)) throw Object.assign(new Error('A repository name is lowercase letters, digits, dots, dashes and underscores, and never ends in .git.'), { status: 422 });
         if (description.length > 500) throw Object.assign(new Error('The description is at most 500 characters.'), { status: 422 });
         if (!['public', 'private'].includes(visibility)) throw Object.assign(new Error('Visibility is public or private.'), { status: 422 });
-        if (await getRow(owner, repoName)) throw Object.assign(new Error('That repository already exists.'), { status: 409 });
 
         let mirror = null;
         if (mirrorUrl) {
             mirror = github.parseGithubUrl(mirrorUrl);
             if (!mirror) throw Object.assign(new Error('A mirror URL is a public https://github.com/<owner>/<name> URL.'), { status: 422 });
         }
-        const official = config.officialOwners.includes(owner);
+        const owner = await namespaceFor(actor, system);
+        const official = system;
         const id = store.newId('repo');
         try {
             await store.execute(
@@ -171,8 +196,7 @@ function createRepos({ store, config, git, github, insights, log = console }) {
     async function fork({ source, actor, name }, { address = null } = {}) {
         const targetName = String(name || source.name).toLowerCase();
         if (!validName(targetName)) throw Object.assign(new Error('A repository name is lowercase letters, digits, dots, dashes and underscores, and never ends in .git.'), { status: 422 });
-        const owner = String(actor.username || '').toLowerCase();
-        if (!validName(owner)) throw Object.assign(new Error('A signed-in OpenVibe username is required.'), { status: 403 });
+        const owner = await namespaceFor(actor);
         if (await getRow(owner, targetName)) throw Object.assign(new Error('That repository already exists.'), { status: 409 });
         const id = store.newId('repo');
         await store.execute(
@@ -358,7 +382,7 @@ function createRepos({ store, config, git, github, insights, log = console }) {
     }
 
     async function profile(username, { viewer = null } = {}) {
-        if (!validName(username)) return null;
+        if (!validOwner(username)) return null;
         const rows = await store.many(`${SELECT_REPO} WHERE r.owner_username = ? AND (r.visibility = 'public' OR r.owner_subject = ?) ORDER BY r.pushed_at DESC NULLS LAST, r.name`, [username, viewer && viewer.subject ? viewer.subject : '']);
         if (!rows.length) {
             const user = await store.maybe('SELECT DISTINCT owner_username, owner_subject FROM git_repos WHERE owner_username = ?', [username]);
