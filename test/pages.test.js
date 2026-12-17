@@ -9,7 +9,10 @@ const { boot } = require('./helpers/boot');
         const repo = await t.ctx.repos.create({ actor: sam, name: 'phone-first', description: 'A phone-first app.', starter: 'app', visibility: 'public' });
         const settings = await t.get('/sam/phone-first/settings');
         assert.strictEqual(settings.status, 303, 'signed-out repository settings redirect to sign-in');
-        assert.match(String(settings.text || ''), /\/auth\/login\?next=%2Fsam%2Fphone-first%2Fsettings/);
+        assert.match(String(settings.text || ''), /\/auth\/login\?next=%2Fsettings%2Fgithub/);
+        const settingsSigned = await t.get('/sam/phone-first/settings', { as: sam });
+        assert.strictEqual(settingsSigned.status, 303);
+        assert.match(String(settingsSigned.text || ''), /Redirecting to \/settings\/github/);
 
         // llms-full.txt (11-28: a 404 to agents): each official repository's README as it is written.
         await t.ctx.store.execute('UPDATE git_repos SET official = true WHERE name = ?', ['phone-first']);

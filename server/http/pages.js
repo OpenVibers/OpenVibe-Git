@@ -292,8 +292,7 @@ function createPageRoutes(ctx) {
     }));
 
     r.get('/:owner/:name/settings', h(async (req, res) => {
-        if (!signedIn(req)) return res.redirect(303, loginTo(`/${String(req.params.owner)}/${String(req.params.name)}/settings`));
-        return page(req, res, views.notFound(), { status: 404, title: 'Not found' });
+        return res.redirect(303, signedIn(req) ? '/settings/github' : loginTo('/settings/github'));
     }));
 
     r.get('/:owner/:name', h(async (req, res) => {
