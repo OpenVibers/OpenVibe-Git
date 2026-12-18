@@ -62,7 +62,7 @@ async function main(env = process.env) {
     // 12-18: git-ci.json is read again when it changes (every 30 s), so concurrency, the admission limits and the
     // repositories change without a restart (a restart stops every run in flight). Workers exist up to the ceiling
     // (32); a worker above the current concurrency waits.
-    const RELOADABLE = ['concurrency', 'maxLoad', 'minFreeMb', 'reserveMb', 'cpusPerRun', 'claimOnly', 'repos', 'testCache', 'testTimeoutScale'];
+    const RELOADABLE = ['concurrency', 'maxLoad', 'minFreeMb', 'reserveMb', 'cpusPerRun', 'claimOnly', 'repos', 'testCache', 'testTimeoutScale', 'testSerialParallel'];
     const cfgFile = require('./config').configFile ? require('./config').configFile(env) : null;
     let cfgStamp = 0;
     try { if (cfgFile) cfgStamp = fs.statSync(cfgFile).mtimeMs; } catch { /* no file */ }

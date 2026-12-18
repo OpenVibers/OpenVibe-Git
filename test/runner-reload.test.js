@@ -27,9 +27,10 @@ const server = http.createServer((req, res) => {
     await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
     const conf = path.join(dir, 'git-ci.json');
     fs.writeFileSync(path.join(dir, 'token'), 'x'.repeat(40));
-    const write = (concurrency) => fs.writeFileSync(conf, JSON.stringify({
+    const write = (concurrency, extra = {}) => fs.writeFileSync(conf, JSON.stringify({
         api: `http://127.0.0.1:${server.address().port}`, tokenFile: path.join(dir, 'token'), workRoot: path.join(dir, 'work'),
         stateFile: path.join(dir, 'state.json'), engine: 'bwrap', concurrency, pollMs: 200, depsCache: '', sharedCache: '', repos: {},
+        ...extra,
     }));
     write(1);
     const child = spawn(process.execPath, [path.join(__dirname, '..', 'runner', 'index.js')], {
@@ -45,9 +46,10 @@ const server = http.createServer((req, res) => {
         assert.ok(claims.every((n) => n === `${host}/1`), `only worker 1 claims at concurrency 1: ${[...new Set(claims)]}`);
         claims.length = 0;
         await new Promise((r) => setTimeout(r, 50));
-        write(3);
+        write(3, { testSerialParallel: 2 });
         assert.ok(await until(() => new Set(claims).size >= 3, 8000), `after the change, three workers claim (${[...new Set(claims)]})`);
         assert.match(out, /configuration reloaded: concurrency/);
+        assert.match(out, /configuration reloaded: [^\n]*testSerialParallel/, 'the Chrome-files setting reloads too (read per job)');
         console.log('runner reload: concurrency raised without a restart');
     } finally {
         child.kill('SIGTERM');
