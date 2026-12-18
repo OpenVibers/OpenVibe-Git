@@ -35,7 +35,15 @@ assert.strictEqual(room({ ...guard, active: 0 }, { load: 1, freeMb: 99999, guard
 assert.match(room({ ...guard, active: 2 }, { load: 1, freeMb: 99999, guardPressure: 20 }).why, /system\.slice CPU pressure 20% ≥ 15%/);
 assert.strictEqual(room({ ...guard, active: 2 }, { load: 1, freeMb: 99999, guardPressure: 9.5 }).ok, true, 'below the line: the usual checks decide');
 assert.strictEqual(room({ ...guard, active: 2 }, { load: 1, freeMb: 99999, guardPressure: null }).ok, true, 'unreadable pressure: the usual checks decide');
+// The dot's review: with the reading missing, even an idle runner still applies the load and memory checks, and says why.
+assert.strictEqual(room({ ...guard, active: 0 }, { load: 99, freeMb: 99999, guardPressure: null }).ok, false, 'idle + unreadable guard: load still decides');
+assert.match(room({ ...guard, active: 0 }, { load: 99, freeMb: 99999, guardPressure: null }).why, /CPU pressure unreadable/);
+assert.strictEqual(room({ ...guard, active: 0 }, { load: 1, freeMb: 10, guardPressure: null }).ok, false, 'idle + unreadable guard: memory still decides');
+assert.strictEqual(room({ ...guard, active: 0 }, { load: 1, freeMb: 99999, guardPressure: null }).ok, true, 'idle + unreadable guard + room: claims');
 assert.strictEqual(cgroupPressure('system.slice', () => 'some avg10=12.34 avg60=1.00 avg300=0.50 total=1\nfull avg10=0.00\n'), 12.34);
+assert.strictEqual(cgroupPressure('system.slice', () => 'some avg10=12.34\n'), null, 'a partial line does not count');
+assert.strictEqual(cgroupPressure('system.slice', () => 'some avg10=101.00 avg60=1.00 avg300=0.50 total=1\n'), null, 'over 100 does not count');
+assert.strictEqual(cgroupPressure('system.slice', () => 'some avg10=abc avg60=1.00 avg300=0.50 total=1\n'), null);
 assert.strictEqual(cgroupPressure('../etc', () => 'some avg10=99'), null, 'no path escapes');
 assert.strictEqual(cgroupPressure('nope.slice', () => { throw new Error('ENOENT'); }), null);
 

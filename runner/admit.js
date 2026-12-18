@@ -40,26 +40,32 @@ function memAvailableMb(read = () => fs.readFileSync('/proc/meminfo', 'utf8')) {
 function cgroupPressure(name, read = (f) => fs.readFileSync(f, 'utf8')) {
     if (!name || !/^[A-Za-z0-9@._/-]+$/.test(name) || name.includes('..')) return null;
     try {
-        const m = /^some avg10=([\d.]+)/m.exec(read(`/sys/fs/cgroup/${name}/cpu.pressure`));
-        return m ? Number(m[1]) : null;
+        // A complete "some" line, and a finite percent in 0-100 (the dot's review of #239: nothing partial counts).
+        const m = /^some avg10=(\d+(?:\.\d+)?) avg60=\d+(?:\.\d+)? avg300=\d+(?:\.\d+)? total=\d+$/m.exec(read(`/sys/fs/cgroup/${name}/cpu.pressure`));
+        const v = m ? Number(m[1]) : NaN;
+        return Number.isFinite(v) && v >= 0 && v <= 100 ? v : null;
     } catch { return null; }
 }
 
 function room(want, now = {}) {
     // A guarded cgroup (production) waiting for CPU stops every claim, even the first: it comes before our runs.
+    let guardUnknown = false;
     if (want.guardCgroup && want.maxGuardPressure > 0) {
         const p = now.guardPressure !== undefined ? now.guardPressure : cgroupPressure(want.guardCgroup);
-        if (p != null && p >= want.maxGuardPressure) return { ok: false, why: `${want.guardCgroup} CPU pressure ${p}% ≥ ${want.maxGuardPressure}%` };
+        if (p == null) guardUnknown = true;
+        else if (p >= want.maxGuardPressure) return { ok: false, why: `${want.guardCgroup} CPU pressure ${p}% ≥ ${want.maxGuardPressure}%` };
     }
+    const unknown = guardUnknown ? `; ${want.guardCgroup} CPU pressure unreadable` : '';
     const busy = (want.active || 0) + (want.starting || 0);
-    if (!busy) return { ok: true, why: 'nothing of ours running' };
+    // The idle shortcut trusts the guard; with the guard's reading missing, the load and memory checks still decide.
+    if (!busy && !guardUnknown) return { ok: true, why: 'nothing of ours running' };
     const ramping = Math.max(want.recent || 0, want.starting || 0);
     const load = (now.load != null ? now.load : os.loadavg()[0]) + ramping * (want.cpusPerRun || 4);
     const freeMb = now.freeMb != null ? now.freeMb : memAvailableMb();
-    if (load >= want.maxLoad) return { ok: false, why: `load ${load.toFixed(1)} (with ${ramping} starting) ≥ ${want.maxLoad}` };
+    if (load >= want.maxLoad) return { ok: false, why: `load ${load.toFixed(1)} (with ${ramping} starting) ≥ ${want.maxLoad}${unknown}` };
     const need = want.minFreeMb + (want.reserveMb || 0) * (1 + ramping);
-    if (freeMb < need) return { ok: false, why: `${freeMb} MB free < ${need} MB` };
-    return { ok: true, why: `load ${load.toFixed(1)}, ${freeMb} MB free` };
+    if (freeMb < need) return { ok: false, why: `${freeMb} MB free < ${need} MB${unknown}` };
+    return { ok: true, why: `load ${load.toFixed(1)}, ${freeMb} MB free${unknown}` };
 }
 
 module.exports = { room, memAvailableMb, cgroupPressure };
