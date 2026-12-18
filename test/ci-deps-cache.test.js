@@ -167,7 +167,7 @@ const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: tr
         assert.deepStrictEqual(registrations(cfg).map((r) => [r.full_name, r.install_command, r.test_command]), [['openvibers/openvibe.live', 'auto', 'auto']]);
         fs.writeFileSync(conf, JSON.stringify({ tokenFile: token, concurrency: 50, depsCache: '', sharedCache: '' }));
         const off = loadConfig({ GIT_CI_CONFIG: conf });
-        assert.strictEqual(off.concurrency, 8, 'at most 8 workers');
+        assert.strictEqual(off.concurrency, 32, 'at most 32 workers (runner/admit.js decides how many run)');
         assert.strictEqual(off.depsCache, '');
         assert.strictEqual(off.sharedCache, '');
 
