@@ -155,6 +155,8 @@ const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: tr
         assert.ok(podmanArgs({ name: 'n', workspace: ws, image: 'img', limits, proxySock: null, testEnv: { OV_TEST_TIMEOUT_SCALE: '2' }, script: 'true' }).includes('OV_TEST_TIMEOUT_SCALE=2'));
         const par = bwrapArgs({ workspace: ws, limits, proxySock: null, testEnv: { OV_SERIAL_PARALLEL: '2' }, script: 'true' }).args;
         assert.strictEqual(par[par.indexOf('OV_SERIAL_PARALLEL') + 1], '2', 'the test phase gets OV_SERIAL_PARALLEL');
+        const tp = bwrapArgs({ workspace: ws, limits, proxySock: null, testEnv: { OV_TEST_PARALLEL: '2' }, script: 'true' }).args;
+        assert.strictEqual(tp[tp.indexOf('OV_TEST_PARALLEL') + 1], '2', 'the test phase gets OV_TEST_PARALLEL');
         assert.doesNotMatch(installScript('npm test', { proxy: false }), /NODE_USE_ENV_PROXY/);
 
         // ── The configuration ──
@@ -165,6 +167,7 @@ const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: tr
         const cfg = loadConfig({ GIT_CI_CONFIG: conf });
         assert.strictEqual(cfg.testTimeoutScale, 2);
         assert.strictEqual(cfg.testSerialParallel, 2, 'Chrome test files at once (OV_SERIAL_PARALLEL)');
+        assert.strictEqual(loadConfig({ GIT_CI_CONFIG: (fs.writeFileSync(conf, JSON.stringify({ tokenFile: token, testParallel: 2, repos: {} })), conf) }).testParallel, 2, 'test files per run (OV_TEST_PARALLEL)');
         assert.strictEqual(cfg.concurrency, 8);
         assert.ok(cfg.depsCache && cfg.sharedCache, 'both caches are on by default');
         assert.deepStrictEqual(registrations(cfg).map((r) => [r.full_name, r.install_command, r.test_command]), [['openvibers/openvibe.live', 'auto', 'auto']]);
