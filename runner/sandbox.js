@@ -61,6 +61,9 @@ const phaseEnv = (proxySock) => (proxySock ? {} : { OV_SANDBOX_OFFLINE: '1' });
 // changes every lockfile, and the tarballs it did not change come from here. npm and pnpm check every tarball against
 // the lockfile's integrity, so a run cannot hand another a different package.
 const SHARED_CACHE = '/cache';
+// The test phase's result cache (openvibe-shared test-runner OV_TEST_CACHE_DIR, 12-18): the branch's own folder, mounted
+// read-write in the test phase only; main's runs record into theirs and a new branch starts from a copy of it.
+const TEST_CACHE = '/cache/tests';
 const cacheEnv = (sharedCache) => (sharedCache ? {
     npm_config_cache: `${SHARED_CACHE}/npm`,
     npm_config_store_dir: `${SHARED_CACHE}/pnpm-store`,
@@ -121,7 +124,7 @@ ${command}
 /**
  * The podman command line for one phase. proxySock is null for the test phase (no network at all).
  */
-function podmanArgs({ name, workspace, image, limits, proxySock = null, sharedCache = null, testEnv = {}, roBinds = [], script }) {
+function podmanArgs({ name, workspace, image, limits, proxySock = null, sharedCache = null, testEnv = {}, testCache = null, roBinds = [], script }) {
     const args = [
         'run', '--rm', '--name', name, '--pull=never', '--network=none',
         '--cpus', String(limits.cpus), '--memory', `${limits.memory_mb}m`, '--memory-swap', `${limits.memory_mb}m`,
@@ -135,6 +138,7 @@ function podmanArgs({ name, workspace, image, limits, proxySock = null, sharedCa
     for (const [key, value] of Object.entries(envList({ ...phaseEnv(proxySock), ...cacheEnv(shared), ...(proxySock ? {} : testEnv) }))) args.push('-e', `${key}=${value}`);
     if (proxySock) args.push('-v', `${proxySock}:/run/ci-proxy.sock:rw`);
     if (shared) args.push('-v', `${shared}:${SHARED_CACHE}:rw`);
+    if (!proxySock && testCache) args.push('-v', `${testCache}:${TEST_CACHE}:rw`, '-e', `OV_TEST_CACHE_DIR=${TEST_CACHE}`);
     for (const p of safeRoBinds(roBinds)) args.push('-v', `${p}:${p}:ro`);
     args.push(image, '/bin/sh', '-c', script);
     return args;
@@ -166,7 +170,7 @@ function bwrapEtc(workspace) {
  * The bubblewrap command line for one phase (no systemd scope here; the caller wraps it). Node is bound from
  * the running runner's own installation, because a workstation's Node is rarely in /usr.
  */
-function bwrapArgs({ workspace, limits, proxySock = null, sharedCache = null, testEnv = {}, roBinds = [], script }) {
+function bwrapArgs({ workspace, limits, proxySock = null, sharedCache = null, testEnv = {}, testCache = null, roBinds = [], script }) {
     const node = fs.realpathSync(process.execPath);
     const prefix = path.dirname(path.dirname(node));
     const nodeInside = path.join('/opt/node', path.relative(prefix, node));
@@ -178,7 +182,8 @@ function bwrapArgs({ workspace, limits, proxySock = null, sharedCache = null, te
         '--uid', String(UID), '--gid', String(GID), '--hostname', 'ci',
     ];
     const shared = proxySock ? sharedCache : null;
-    for (const [key, value] of Object.entries({ ...envList({ ...phaseEnv(proxySock), ...cacheEnv(shared), ...(proxySock ? {} : testEnv) }), PATH: `${nodeBin}:/usr/local/bin:/usr/bin:/bin` })) {
+    const tests = !proxySock && testCache ? { OV_TEST_CACHE_DIR: TEST_CACHE } : {};
+    for (const [key, value] of Object.entries({ ...envList({ ...phaseEnv(proxySock), ...cacheEnv(shared), ...(proxySock ? {} : testEnv), ...tests }), PATH: `${nodeBin}:/usr/local/bin:/usr/bin:/bin` })) {
         args.push('--setenv', key, value);
     }
     args.push('--ro-bind', '/usr', '/usr');
@@ -204,6 +209,7 @@ function bwrapArgs({ workspace, limits, proxySock = null, sharedCache = null, te
     args.push('--bind', workspace, '/workspace');
     if (proxySock) args.push('--bind', proxySock, '/run/ci-proxy.sock');
     if (shared) args.push('--bind', shared, SHARED_CACHE);
+    if (!proxySock && testCache) args.push('--bind', testCache, TEST_CACHE);
     for (const p of safeRoBinds(roBinds)) args.push('--ro-bind', p, p);
     args.push('--remount-ro', '/', '--chdir', '/workspace', '--', '/bin/sh', '-c', script);
     return { args, nodeInside };

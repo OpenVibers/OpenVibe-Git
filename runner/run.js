@@ -14,6 +14,7 @@ const { runProcess } = require('./process');
 const { podmanArgs, bwrapArgs, bwrapScope, installScript, podmanCleanup, scopeCleanup, detectEngine, RELAY } = require('./sandbox');
 const { reportGithubStatus } = require('./github-status');
 const { createDepsCache, cacheKey, survey, installed, autoCommands, lockfilesIn } = require('./deps-cache');
+const { createTestCache } = require('./test-cache');
 const security = require('./security');
 
 
@@ -102,12 +103,17 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
     say(`[git-ci-runner] sandbox: ${engine.why}; ${Object.keys(cfg.repos).length} repositories configured`);
     const deps = cfg.depsCache ? createDepsCache({ root: cfg.depsCache, maxMb: cfg.depsCacheMb, log: say }) : null;
     if (cfg.sharedCache) for (const sub of ['npm', 'pnpm-store']) fs.mkdirSync(path.join(cfg.sharedCache, sub), { recursive: true, mode: 0o700 });
-    const testEnv = cfg.testTimeoutScale > 1 ? { OV_TEST_TIMEOUT_SCALE: String(cfg.testTimeoutScale) } : {};
+    const testEnvBase = cfg.testTimeoutScale > 1 ? { OV_TEST_TIMEOUT_SCALE: String(cfg.testTimeoutScale) } : {};
+    const tests = cfg.testCache ? createTestCache({ root: cfg.testCache, log: say }) : null;
     // Every phase running now, across the runs this runner holds at once: stop() ends them all.
     const activeKills = new Set();
     let stopping = false;
 
     async function runJob(job) {
+        // The test-result cache (12-18): the default branch records (a full run), a branch reads and adds to its own.
+        const onMain = !job.run || !job.repo || job.run.branch === (job.repo.default_branch || 'main');
+        const testCache = tests ? tests.dirFor(job.repo && job.repo.full_name, onMain ? null : job.run.branch) : null;
+        const testEnv = { ...testEnvBase, ...(testCache && onMain ? { OV_TEST_CACHE: 'record' } : {}) };
         const started = clock();
         const run = job.run;
         const runDir = path.join(cfg.workRoot, `run-${run.id}`);
@@ -163,11 +169,11 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
             if (engine.kind === 'podman') {
                 return {
                     command: 'podman',
-                    args: [...rootArgs, ...podmanArgs({ name, workspace: runDir, image: job.image, limits, proxySock, sharedCache: cfg.sharedCache || null, testEnv, roBinds: cfg.roBinds, script: command })],
+                    args: [...rootArgs, ...podmanArgs({ name, workspace: runDir, image: job.image, limits, proxySock, sharedCache: cfg.sharedCache || null, testEnv, testCache, roBinds: cfg.roBinds, script: command })],
                     kill: () => podmanCleanup(name, rootArgs),
                 };
             }
-            const wrapped = bwrapScope({ name, limits, args: bwrapArgs({ workspace: runDir, limits, proxySock, sharedCache: cfg.sharedCache || null, testEnv, roBinds: cfg.roBinds, script: command }).args });
+            const wrapped = bwrapScope({ name, limits, args: bwrapArgs({ workspace: runDir, limits, proxySock, sharedCache: cfg.sharedCache || null, testEnv, testCache, roBinds: cfg.roBinds, script: command }).args });
             return { command: wrapped.command, args: wrapped.args, kill: () => scopeCleanup(wrapped.killUnit) };
         };
 
