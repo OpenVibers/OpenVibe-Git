@@ -14,6 +14,7 @@
  *     "minFreeMb": 4096,                        // ...or while less memory than this would be left after one more run
  *     "testTimeoutScale": 1,                    // OV_TEST_TIMEOUT_SCALE in the test phase (1-10; the node: 2)
  *     "testSerialParallel": 0,                  // OV_SERIAL_PARALLEL: Chrome test files at once (0 = unset, 1-8; 12-18)
+ *     "testParallel": 0,                        // OV_TEST_PARALLEL: test files at once per run (0 = the repo decides, 1-32)
  *     "guardCgroup": "system.slice",            // claim nothing while this cgroup's CPU pressure is high (12-18)
  *     "maxGuardPressure": 15,                   // ...at or above this percent (some avg10); 0 = no guard
  *     "roBinds": ["/opt/google"],               // host folders shown read-only (Chrome lives under /opt/google)
@@ -97,6 +98,7 @@ function loadConfig(env = process.env) {
         // than the machines a repository's per-file limits were set on stretches them (the shared node: 2).
         testTimeoutScale: Math.min(10, Math.max(1, Number(raw.testTimeoutScale) || 1)),
         testSerialParallel: Math.min(8, Math.max(0, Math.floor(Number(raw.testSerialParallel) || 0))),
+        testParallel: Math.min(32, Math.max(0, Math.floor(Number(raw.testParallel) || 0))),
         // GitHub's security workflow, in the run (runner/security.js): the secret scan and the dependency audit.
         secretScan: raw.secretScan !== false,
         // The suite on PostgreSQL too (a repository's test:pg): 'off' (default), 'main' (after a merge) or 'all'.

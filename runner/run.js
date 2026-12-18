@@ -108,6 +108,8 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
         ...(cfg.testTimeoutScale > 1 ? { OV_TEST_TIMEOUT_SCALE: String(cfg.testTimeoutScale) } : {}),
         // openvibe-shared test-runner: how many of the serial (headless-Chrome) files run at once; unset = one at a time.
         ...(cfg.testSerialParallel >= 1 ? { OV_SERIAL_PARALLEL: String(cfg.testSerialParallel) } : {}),
+        // openvibe-shared test-runner: how many test files one run starts at once on a machine shared among runs (12-18)
+        ...(cfg.testParallel >= 1 ? { OV_TEST_PARALLEL: String(cfg.testParallel) } : {}),
     });
     const tests = cfg.testCache ? createTestCache({ root: cfg.testCache, log: say }) : null;
     // Every phase running now, across the runs this runner holds at once: stop() ends them all.
