@@ -9,7 +9,9 @@
  *     "tokenFile": "~/.config/openvibe/git-ci.token",
  *     "workRoot": "~/.cache/openvibe-git-ci",
  *     "engine": "auto",                         // auto | podman | bwrap
- *     "concurrency": 1,                         // runs at once (1-8); the shared node runs 2
+ *     "concurrency": 1,                         // the most runs at once (1-32); see maxLoad and minFreeMb
+ *     "maxLoad": 16,                            // claim no more while the 1-minute load is this high (default 2 per CPU)
+ *     "minFreeMb": 4096,                        // ...or while less memory than this would be left after one more run
  *     "testTimeoutScale": 1,                    // OV_TEST_TIMEOUT_SCALE in the test phase (1-10; the node: 2)
  *     "roBinds": ["/opt/google"],               // host folders shown read-only (Chrome lives under /opt/google)
  *     "depsCache": "~/.cache/openvibe-git-ci/deps",   // installs kept between runs ("" turns it off)
@@ -68,7 +70,12 @@ function loadConfig(env = process.env) {
         podmanStorageConf: expand(raw.podmanStorageConf || path.join(HOME, '.config', 'openvibe', 'containers-storage.conf')),
         engine: ['auto', 'podman', 'bwrap'].includes(raw.engine) ? raw.engine : 'auto',
         image: String(raw.image || 'docker.io/library/node:22-bookworm'),
-        concurrency: int(raw.concurrency, 1, 1, 8),
+        // The most runs at once (1-32). Each worker also asks runner/admit.js whether the machine has room (12-18).
+        concurrency: int(raw.concurrency, 1, 1, 32),
+        // Admission: claim another run only while the one-minute load is under maxLoad (default two per CPU) and the
+        // memory available stays above minFreeMb after one more run's cap.
+        maxLoad: Math.max(1, Number(raw.maxLoad) || os.cpus().length * 2),
+        minFreeMb: int(raw.minFreeMb, 4096, 0, 262144),
         // The test phase's OV_TEST_TIMEOUT_SCALE (openvibe-shared/test-runner 4.323.0 and later): a runner slower or busier
         // than the machines a repository's per-file limits were set on stretches them (the shared node: 2).
         testTimeoutScale: Math.min(10, Math.max(1, Number(raw.testTimeoutScale) || 1)),

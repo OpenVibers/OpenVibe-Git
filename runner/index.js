@@ -14,6 +14,7 @@ const os = require('node:os');
 const { loadConfig, registrations } = require('./config');
 const { createApi } = require('./api');
 const { createRunner } = require('./run');
+const { room } = require('./admit');
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 // tmpfs: the work directories are in memory, so an install's tens of thousands of files never touch the disk.
@@ -53,12 +54,24 @@ async function main(env = process.env) {
 
     process.stdout.write(`[git-ci-runner] ${cfg.concurrency} worker${cfg.concurrency === 1 ? '' : 's'}; work directories ${inMemory(cfg.workRoot) ? 'in memory (tmpfs)' : 'on disk'}\n`);
     let lastEmpty = 0;
+    // How many runs this process has going; each worker asks runner/admit.js before it claims another (12-18).
+    let active = 0;
+    let lastFull = 0;
     const worker = async (slot) => {
         const name = cfg.concurrency > 1 ? `${os.hostname()}/${slot}` : os.hostname();
         // Spread the first claims so the workers do not ask the forge in the same instant.
         await wait((slot - 1) * Math.round(cfg.pollMs / cfg.concurrency));
         while (!stopping) {
             try {
+                const space = room({ active, maxLoad: cfg.maxLoad, minFreeMb: cfg.minFreeMb, runMemoryMb: 6144 });
+                if (!space.ok) {
+                    if (Date.now() - lastFull > 60_000) {
+                        process.stdout.write(`[git-ci-runner] ${active} running; waiting for room (${space.why})\n`);
+                        lastFull = Date.now();
+                    }
+                    await wait(cfg.pollMs);
+                    continue;
+                }
                 const job = await api.claim(name);
                 if (!job) {
                     if (slot === 1 && Date.now() - lastEmpty > 60_000) {
@@ -69,7 +82,9 @@ async function main(env = process.env) {
                     continue;
                 }
                 lastEmpty = Date.now();
-                const out = await runner.runJob(job);
+                active += 1;
+                let out;
+                try { out = await runner.runJob(job); } finally { active -= 1; }
                 process.stdout.write(`[git-ci-runner] ${name} ${job.run.id} ${out.state} in ${Math.round(out.duration / 1000)}s\n`);
             } catch (err) {
                 process.stdout.write(`[git-ci-runner] ${name} loop: ${err.message}\n`);
