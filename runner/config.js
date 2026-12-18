@@ -14,6 +14,8 @@
  *     "minFreeMb": 4096,                        // ...or while less memory than this would be left after one more run
  *     "testTimeoutScale": 1,                    // OV_TEST_TIMEOUT_SCALE in the test phase (1-10; the node: 2)
  *     "testSerialParallel": 0,                  // OV_SERIAL_PARALLEL: Chrome test files at once (0 = unset, 1-8; 12-18)
+ *     "guardCgroup": "system.slice",            // claim nothing while this cgroup's CPU pressure is high (12-18)
+ *     "maxGuardPressure": 15,                   // ...at or above this percent (some avg10); 0 = no guard
  *     "roBinds": ["/opt/google"],               // host folders shown read-only (Chrome lives under /opt/google)
  *     "depsCache": "~/.cache/openvibe-git-ci/deps",   // installs kept between runs ("" turns it off)
  *     "depsCacheMb": 20480,
@@ -87,6 +89,10 @@ function loadConfig(env = process.env) {
         // Memory and CPUs to set aside for each run being started (a job's limit can be 12 GiB; the default is 6).
         reserveMb: int(raw.reserveMb, 6144, 0, 65536),
         cpusPerRun: int(raw.cpusPerRun, 4, 1, 64),
+        // A cgroup this machine serves first (12-18: "system.slice" on the production box): no claim while its CPU
+        // pressure (some avg10, %) is at maxGuardPressure or above. Unset: no guard.
+        guardCgroup: typeof raw.guardCgroup === 'string' && /^[A-Za-z0-9@._/-]{1,120}$/.test(raw.guardCgroup) && !raw.guardCgroup.includes('..') ? raw.guardCgroup : '',
+        maxGuardPressure: Math.min(100, Math.max(0, Number(raw.maxGuardPressure) || 0)),
         // The test phase's OV_TEST_TIMEOUT_SCALE (openvibe-shared/test-runner 4.323.0 and later): a runner slower or busier
         // than the machines a repository's per-file limits were set on stretches them (the shared node: 2).
         testTimeoutScale: Math.min(10, Math.max(1, Number(raw.testTimeoutScale) || 1)),

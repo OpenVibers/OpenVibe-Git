@@ -32,7 +32,25 @@ function memAvailableMb(read = () => fs.readFileSync('/proc/meminfo', 'utf8')) {
  * @param {{ load?: number, freeMb?: number }} [now] measured values (tests pass them; the runner measures)
  * @returns {{ ok: boolean, why: string }}
  */
+/**
+ * The CPU pressure (PSI "some" avg10, percent) of a cgroup the runner shares a machine with (12-18: ov-hil1 is the
+ * production box; its services wait for CPU while CI runs, and the one-minute load is only a stand-in for that).
+ * null when it cannot be read (no cgroup v2, a name that does not exist).
+ */
+function cgroupPressure(name, read = (f) => fs.readFileSync(f, 'utf8')) {
+    if (!name || !/^[A-Za-z0-9@._/-]+$/.test(name) || name.includes('..')) return null;
+    try {
+        const m = /^some avg10=([\d.]+)/m.exec(read(`/sys/fs/cgroup/${name}/cpu.pressure`));
+        return m ? Number(m[1]) : null;
+    } catch { return null; }
+}
+
 function room(want, now = {}) {
+    // A guarded cgroup (production) waiting for CPU stops every claim, even the first: it comes before our runs.
+    if (want.guardCgroup && want.maxGuardPressure > 0) {
+        const p = now.guardPressure !== undefined ? now.guardPressure : cgroupPressure(want.guardCgroup);
+        if (p != null && p >= want.maxGuardPressure) return { ok: false, why: `${want.guardCgroup} CPU pressure ${p}% ≥ ${want.maxGuardPressure}%` };
+    }
     const busy = (want.active || 0) + (want.starting || 0);
     if (!busy) return { ok: true, why: 'nothing of ours running' };
     const ramping = Math.max(want.recent || 0, want.starting || 0);
@@ -44,4 +62,4 @@ function room(want, now = {}) {
     return { ok: true, why: `load ${load.toFixed(1)}, ${freeMb} MB free` };
 }
 
-module.exports = { room, memAvailableMb };
+module.exports = { room, memAvailableMb, cgroupPressure };
