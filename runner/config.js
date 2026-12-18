@@ -18,6 +18,7 @@
  *     "githubStatus": true,                     // also post the verdict to the GitHub pull request (via gh)
  *     "githubContext": "forge/test",
  *     "pollMs": 5000,
+ *     "claimOnly": false,                       // true: take only the repositories listed below (a small node)
  *     "proxyAllow": ["registry.npmjs.org", "codeload.github.com", "git.openvibe.codes"],
  *     "repos": {
  *       "openvibers/openvibe.shared": {
@@ -94,6 +95,8 @@ function loadConfig(env = process.env) {
             ? raw.proxyAllow.map((h) => String(h).toLowerCase()).filter(Boolean)
             : ['registry.npmjs.org', 'codeload.github.com', 'git.openvibe.codes'],
         repos: raw.repos && typeof raw.repos === 'object' ? raw.repos : {},
+        // Take only the repositories listed in `repos` (12-18: a small node; the default takes whatever is queued).
+        claimOnly: raw.claimOnly === true,
     };
     cfg.repos = Object.fromEntries(Object.entries(cfg.repos).map(([full, item]) => [
         String(full).toLowerCase(),

@@ -281,17 +281,20 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
     }
 
     /** The next queued run, marked running. One runner claims one run at a time. */
-    async function claim(runner = 'forge-runner') {
+    async function claim(runner = 'forge-runner', only = null) {
+        // 12-18: a runner may name the repositories it takes (a 2 GB node with no Chrome must not get Live's suite); none
+        // named = any repository, as before.
+        const names = Array.isArray(only) ? [...new Set(only.map((s) => String(s || '').trim().toLowerCase().slice(0, 200)).filter(Boolean))].slice(0, 300) : [];
         const row = await store.maybe(
             `WITH next AS (
                  SELECT r.id FROM git_ci_runs r JOIN git_repos g ON g.id = r.repo_id
-                 WHERE r.state = 'queued'
+                 WHERE r.state = 'queued'${names.length ? ` AND lower(g.owner_username || '/' || g.name) IN (${names.map(() => '?').join(', ')})` : ''}
                  ORDER BY (r.branch = COALESCE(g.default_branch, 'main')) ASC, r.created_at ASC
                  LIMIT 1 FOR UPDATE OF r SKIP LOCKED
              )
              UPDATE git_ci_runs r SET state = 'running', started_at = now(), runner = ?, updated_at = now()
              FROM next WHERE r.id = next.id RETURNING r.*`,
-            [text(runner, 100)],
+            [...names, text(runner, 100)],
         );
         if (!row) return null;
         const repo = await store.maybe('SELECT * FROM git_repos WHERE id = ?', [row.repo_id]);
