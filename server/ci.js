@@ -289,7 +289,9 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
             `WITH next AS (
                  SELECT r.id FROM git_ci_runs r JOIN git_repos g ON g.id = r.repo_id
                  WHERE r.state = 'queued'${names.length ? ` AND lower(g.owner_username || '/' || g.name) IN (${names.map(() => '?').join(', ')})` : ''}
-                 ORDER BY (r.branch = COALESCE(g.default_branch, 'main')) ASC, r.created_at ASC
+                 -- 12-18: people's pull requests first, then the pin bot's (a round opens 40-60 at once and had made a
+                 -- helper's fix wait 16 minutes), then main.
+                 ORDER BY (r.branch = COALESCE(g.default_branch, 'main')) ASC, (r.branch LIKE 'pin-bump/%') ASC, r.created_at ASC
                  LIMIT 1 FOR UPDATE OF r SKIP LOCKED
              )
              UPDATE git_ci_runs r SET state = 'running', started_at = now(), runner = ?, updated_at = now()
