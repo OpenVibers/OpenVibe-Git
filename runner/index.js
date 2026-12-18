@@ -59,11 +59,36 @@ async function main(env = process.env) {
     let starting = 0;          // claims in flight: reserved before the claim, so two workers never both see "nothing running"
     const starts = [];         // when this process's recent runs started (the load and memory have not caught up yet)
     let lastFull = 0;
+    // 12-18: git-ci.json is read again when it changes (every 30 s), so concurrency, the admission limits and the
+    // repositories change without a restart (a restart stops every run in flight). Workers exist up to the ceiling
+    // (32); a worker above the current concurrency waits.
+    const RELOADABLE = ['concurrency', 'maxLoad', 'minFreeMb', 'reserveMb', 'cpusPerRun', 'claimOnly', 'repos', 'testCache', 'testTimeoutScale'];
+    const cfgFile = require('./config').configFile ? require('./config').configFile(env) : null;
+    let cfgStamp = 0;
+    try { if (cfgFile) cfgStamp = fs.statSync(cfgFile).mtimeMs; } catch { /* no file */ }
+    const reload = setInterval(async () => {
+        try {
+            const m = cfgFile ? fs.statSync(cfgFile).mtimeMs : 0;
+            if (!m || m === cfgStamp) return;
+            cfgStamp = m;
+            const fresh = loadConfig(env);
+            const before = JSON.stringify(Object.keys(cfg.repos).sort());
+            const changes = RELOADABLE.filter((k) => JSON.stringify(cfg[k]) !== JSON.stringify(fresh[k]));
+            for (const k of changes) cfg[k] = fresh[k];
+            if (changes.length) process.stdout.write(`[git-ci-runner] configuration reloaded: ${changes.join(', ')} (concurrency ${cfg.concurrency})\n`);
+            if (JSON.stringify(Object.keys(cfg.repos).sort()) !== before) await api.register(registrations(cfg)).catch(() => {});
+        } catch (err) {
+            process.stdout.write(`[git-ci-runner] configuration not reloaded: ${err.message}\n`);
+        }
+    }, Number(env.GIT_CI_RELOAD_MS) || 30_000);
+    if (reload.unref) reload.unref();
+    const CEILING = 32;
     const worker = async (slot) => {
-        const name = cfg.concurrency > 1 ? `${os.hostname()}/${slot}` : os.hostname();
+        const name = `${os.hostname()}/${slot}`;
         // Spread the first claims so the workers do not ask the forge in the same instant.
-        await wait((slot - 1) * Math.round(cfg.pollMs / cfg.concurrency));
+        await wait((slot - 1) * Math.round(cfg.pollMs / Math.max(1, cfg.concurrency)));
         while (!stopping) {
+            if (slot > cfg.concurrency) { await wait(cfg.pollMs * 2); continue; }
             try {
                 while (starts.length && Date.now() - starts[0] > 60_000) starts.shift();
                 const space = room({ active, starting, recent: starts.length, maxLoad: cfg.maxLoad, minFreeMb: cfg.minFreeMb, reserveMb: cfg.reserveMb, cpusPerRun: cfg.cpusPerRun });
@@ -98,7 +123,8 @@ async function main(env = process.env) {
             }
         }
     };
-    await Promise.all(Array.from({ length: cfg.concurrency }, (_, i) => worker(i + 1)));
+    await Promise.all(Array.from({ length: CEILING }, (_, i) => worker(i + 1)));
+    clearInterval(reload);
     process.stdout.write('[git-ci-runner] stopped\n');
 }
 

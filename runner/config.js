@@ -46,8 +46,13 @@ const int = (value, fallback, min, max) => {
     return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
 };
 
+/** Where the runner's configuration lives (the runner reloads it when it changes). */
+function configFile(env = process.env) {
+    return expand(env.GIT_CI_CONFIG || path.join(HOME, '.config', 'openvibe', 'git-ci.json'));
+}
+
 function loadConfig(env = process.env) {
-    const file = expand(env.GIT_CI_CONFIG || path.join(HOME, '.config', 'openvibe', 'git-ci.json'));
+    const file = configFile(env);
     let raw = {};
     try { raw = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (err) {
         if (env.GIT_CI_CONFIG) throw new Error(`the runner configuration ${file} cannot be read: ${err.message}`);
@@ -136,4 +141,4 @@ function registrations(cfg) {
     return Object.entries(cfg.repos).map(([full_name, item]) => ({ full_name, ...item }));
 }
 
-module.exports = { loadConfig, registrations, expand };
+module.exports = { configFile, loadConfig, registrations, expand };
