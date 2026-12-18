@@ -8,12 +8,25 @@ const path = require('node:path');
 const { room, memAvailableMb } = require('../runner/admit');
 const { loadConfig } = require('../runner/config');
 
-const want = { maxLoad: 24, minFreeMb: 4096, runMemoryMb: 6144 };
+const want = { maxLoad: 24, minFreeMb: 4096, reserveMb: 6144, cpusPerRun: 4 };
 assert.strictEqual(room({ ...want, active: 0 }, { load: 99, freeMb: 10 }).ok, true, 'a machine with nothing of ours running always takes one');
 assert.strictEqual(room({ ...want, active: 3 }, { load: 6, freeMb: 60000 }).ok, true, 'room: low load, plenty of memory');
-assert.match(room({ ...want, active: 3 }, { load: 24.5, freeMb: 60000 }).why, /^load 24\.5 ≥ 24$/, 'too busy');
+assert.match(room({ ...want, active: 3 }, { load: 24.5, freeMb: 60000 }).why, /^load 24\.5 \(with 0 starting\) ≥ 24$/, 'too busy');
 assert.match(room({ ...want, active: 3 }, { load: 2, freeMb: 9000 }).why, /9000 MB free < 10240 MB/, 'one more run must leave minFreeMb');
 assert.strictEqual(memAvailableMb(() => 'MemTotal: 1 kB\nMemAvailable:    8388608 kB\n'), 8192, 'MemAvailable read in MB');
+
+// The dot's review of #232 (12-18): a fake forge saw 32 starts under high load, because every worker saw "nothing
+// running". A claim in flight counts as busy, so of 32 workers asking at once only the first passes the shortcut.
+let starting = 0, admitted = 0;
+for (let w = 0; w < 32; w += 1) {
+    if (room({ ...want, active: 0, starting }, { load: 40, freeMb: 2000 }).ok) { admitted += 1; starting += 1; }
+}
+assert.strictEqual(admitted, 1, 'high load and low memory: one claim, not 32');
+
+// Runs started in the last minute count before the load average and the memory show them.
+assert.strictEqual(room({ ...want, active: 2, recent: 2 }, { load: 10, freeMb: 100000 }).ok, true, '10 + 2×4 = 18 < 24');
+assert.match(room({ ...want, active: 3, recent: 4 }, { load: 10, freeMb: 100000 }).why, /load 26\.0 \(with 4 starting\)/, 'four just started: 10 + 16 ≥ 24');
+assert.match(room({ ...want, active: 2, recent: 2 }, { load: 1, freeMb: 20000 }).why, /20000 MB free < 22528 MB/, 'memory set aside for runs still starting');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ovci-admit-'));
 const file = path.join(dir, 'c.json');
@@ -22,9 +35,9 @@ const load = (raw) => {
     fs.writeFileSync(file, JSON.stringify({ tokenFile: path.join(dir, 't'), ...raw }));
     return loadConfig({ ...process.env, GIT_CI_CONFIG: file });
 };
-let cfg = load({ concurrency: 12, maxLoad: 20, minFreeMb: 8192 });
-assert.deepStrictEqual([cfg.concurrency, cfg.maxLoad, cfg.minFreeMb], [12, 20, 8192], 'the config carries the ceiling and the admission limits');
+let cfg = load({ concurrency: 12, maxLoad: 20, minFreeMb: 8192, reserveMb: 12288 });
+assert.deepStrictEqual([cfg.concurrency, cfg.maxLoad, cfg.minFreeMb, cfg.reserveMb], [12, 20, 8192, 12288], 'the config carries the ceiling and the admission limits');
 cfg = load({ concurrency: 99 });
-assert.deepStrictEqual([cfg.concurrency, cfg.maxLoad, cfg.minFreeMb], [32, os.cpus().length * 2, 4096], 'ceiling 32; defaults two per CPU and 4 GB');
+assert.deepStrictEqual([cfg.concurrency, cfg.maxLoad, cfg.minFreeMb, cfg.reserveMb, cfg.cpusPerRun], [32, os.cpus().length * 2, 4096, 6144, 4], 'ceiling 32; defaults');
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('runner admit: all checks passed');

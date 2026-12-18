@@ -56,6 +56,8 @@ async function main(env = process.env) {
     let lastEmpty = 0;
     // How many runs this process has going; each worker asks runner/admit.js before it claims another (12-18).
     let active = 0;
+    let starting = 0;          // claims in flight: reserved before the claim, so two workers never both see "nothing running"
+    const starts = [];         // when this process's recent runs started (the load and memory have not caught up yet)
     let lastFull = 0;
     const worker = async (slot) => {
         const name = cfg.concurrency > 1 ? `${os.hostname()}/${slot}` : os.hostname();
@@ -63,7 +65,8 @@ async function main(env = process.env) {
         await wait((slot - 1) * Math.round(cfg.pollMs / cfg.concurrency));
         while (!stopping) {
             try {
-                const space = room({ active, maxLoad: cfg.maxLoad, minFreeMb: cfg.minFreeMb, runMemoryMb: 6144 });
+                while (starts.length && Date.now() - starts[0] > 60_000) starts.shift();
+                const space = room({ active, starting, recent: starts.length, maxLoad: cfg.maxLoad, minFreeMb: cfg.minFreeMb, reserveMb: cfg.reserveMb, cpusPerRun: cfg.cpusPerRun });
                 if (!space.ok) {
                     if (Date.now() - lastFull > 60_000) {
                         process.stdout.write(`[git-ci-runner] ${active} running; waiting for room (${space.why})\n`);
@@ -72,7 +75,9 @@ async function main(env = process.env) {
                     await wait(cfg.pollMs);
                     continue;
                 }
-                const job = await api.claim(name);
+                starting += 1;
+                let job;
+                try { job = await api.claim(name); } finally { starting -= 1; }
                 if (!job) {
                     if (slot === 1 && Date.now() - lastEmpty > 60_000) {
                         process.stdout.write(`[git-ci-runner] idle on ${os.hostname()} (${cfg.api})\n`);
@@ -83,6 +88,7 @@ async function main(env = process.env) {
                 }
                 lastEmpty = Date.now();
                 active += 1;
+                starts.push(Date.now());
                 let out;
                 try { out = await runner.runJob(job); } finally { active -= 1; }
                 process.stdout.write(`[git-ci-runner] ${name} ${job.run.id} ${out.state} in ${Math.round(out.duration / 1000)}s\n`);

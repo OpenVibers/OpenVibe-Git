@@ -7,9 +7,13 @@
  * `concurrency` used to be the number of runs at once, fixed at 1-8. Most of a run's time is waiting (installs from
  * the cache, servers starting, timers in tests), so a fixed small number left the machines half idle while dozens of
  * runs queued. Now `concurrency` is only the most a runner will take, and each worker asks before it claims:
- *   - the one-minute load is under `maxLoad` (default: two per CPU), and
- *   - the memory the kernel says is available stays above `minFreeMb` (default 4096) after one more run's own cap.
- * A machine with no run of ours always takes one, so a node busy with other work still makes progress.
+ *   - the one-minute load, plus `cpusPerRun` for each run started in the last minute (the average has not seen them
+ *     yet), is under `maxLoad` (default: two per CPU), and
+ *   - the memory the kernel says is available stays above `minFreeMb` after `reserveMb` for this run and for each run
+ *     started in the last minute (their memory is not in use yet).
+ * A machine with nothing of ours running or starting always takes one, so a node busy with other work still makes
+ * progress. The dot's review of #232 (12-18): without counting claims in flight, 32 workers saw "nothing running" at
+ * once and all claimed; `starting` is reserved before the claim, so only one passes that shortcut.
  */
 const fs = require('node:fs');
 const os = require('node:os');
@@ -23,16 +27,19 @@ function memAvailableMb(read = () => fs.readFileSync('/proc/meminfo', 'utf8')) {
 }
 
 /**
- * @param {{ active: number, maxLoad: number, minFreeMb: number, runMemoryMb?: number }} want
+ * @param {{ active: number, starting?: number, recent?: number, maxLoad: number, minFreeMb: number, reserveMb?: number, cpusPerRun?: number }} want
+ *   active: runs going; starting: claims in flight; recent: runs started in the last minute (active ones included)
  * @param {{ load?: number, freeMb?: number }} [now] measured values (tests pass them; the runner measures)
  * @returns {{ ok: boolean, why: string }}
  */
 function room(want, now = {}) {
-    if (!want.active) return { ok: true, why: 'nothing of ours running' };
-    const load = now.load != null ? now.load : os.loadavg()[0];
+    const busy = (want.active || 0) + (want.starting || 0);
+    if (!busy) return { ok: true, why: 'nothing of ours running' };
+    const ramping = Math.max(want.recent || 0, want.starting || 0);
+    const load = (now.load != null ? now.load : os.loadavg()[0]) + ramping * (want.cpusPerRun || 4);
     const freeMb = now.freeMb != null ? now.freeMb : memAvailableMb();
-    if (load >= want.maxLoad) return { ok: false, why: `load ${load.toFixed(1)} ≥ ${want.maxLoad}` };
-    const need = want.minFreeMb + (want.runMemoryMb || 0);
+    if (load >= want.maxLoad) return { ok: false, why: `load ${load.toFixed(1)} (with ${ramping} starting) ≥ ${want.maxLoad}` };
+    const need = want.minFreeMb + (want.reserveMb || 0) * (1 + ramping);
     if (freeMb < need) return { ok: false, why: `${freeMb} MB free < ${need} MB` };
     return { ok: true, why: `load ${load.toFixed(1)}, ${freeMb} MB free` };
 }

@@ -76,6 +76,9 @@ function loadConfig(env = process.env) {
         // memory available stays above minFreeMb after one more run's cap.
         maxLoad: Math.max(1, Number(raw.maxLoad) || os.cpus().length * 2),
         minFreeMb: int(raw.minFreeMb, 4096, 0, 262144),
+        // Memory and CPUs to set aside for each run being started (a job's limit can be 12 GiB; the default is 6).
+        reserveMb: int(raw.reserveMb, 6144, 0, 65536),
+        cpusPerRun: int(raw.cpusPerRun, 4, 1, 64),
         // The test phase's OV_TEST_TIMEOUT_SCALE (openvibe-shared/test-runner 4.323.0 and later): a runner slower or busier
         // than the machines a repository's per-file limits were set on stretches them (the shared node: 2).
         testTimeoutScale: Math.min(10, Math.max(1, Number(raw.testTimeoutScale) || 1)),
