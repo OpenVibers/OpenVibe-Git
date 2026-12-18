@@ -59,7 +59,7 @@ async function main(env = process.env) {
         await wait((slot - 1) * Math.round(cfg.pollMs / cfg.concurrency));
         while (!stopping) {
             try {
-                const job = await api.claim(name);
+                const job = await api.claim(name, cfg.claimOnly ? Object.keys(cfg.repos) : null);
                 if (!job) {
                     if (slot === 1 && Date.now() - lastEmpty > 60_000) {
                         process.stdout.write(`[git-ci-runner] idle on ${os.hostname()} (${cfg.api})\n`);

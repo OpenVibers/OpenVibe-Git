@@ -144,7 +144,9 @@ const ok = (body, status = 200) => ({ ok: status >= 200 && status < 300, status,
         assert.equal(second.run.sha, nextHead.sha);
         assert.equal((await t.get(`/api/v1/ci/runs/${claimedFirst.run.id}/heartbeat`, { bearer: TOKEN })).json().superseded, true);
         assert.equal((await t.get(`/api/v1/ci/runs/${claimedFirst.run.id}/status`, { bearer: TOKEN, json: { state: 'success' } })).status, 409);
-        const claimedSecond = (await t.get('/api/v1/ci/runs/claim', { bearer: TOKEN, json: {} })).json();
+        // A runner that names its repositories (runner config claimOnly) is handed only those (12-18: a 2 GB node took Live).
+        assert.equal((await t.get('/api/v1/ci/runs/claim', { bearer: TOKEN, json: { repos: ['openvibers/not-this-one'] } })).status, 204, 'nothing for a runner that does not take live2');
+        const claimedSecond = (await t.get('/api/v1/ci/runs/claim', { bearer: TOKEN, json: { repos: ['OpenVibers/Live2'] } })).json();
         assert.equal(claimedSecond.run.id, second.run.id);
 
         // A runner that disappeared: past its limit, the next sweep times it out and reports it red.
