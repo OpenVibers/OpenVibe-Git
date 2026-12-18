@@ -77,7 +77,7 @@ async function main(env = process.env) {
                 }
                 starting += 1;
                 let job;
-                try { job = await api.claim(name); } finally { starting -= 1; }
+                try { job = await api.claim(name, cfg.claimOnly ? Object.keys(cfg.repos) : null); } finally { starting -= 1; }
                 if (!job) {
                     if (slot === 1 && Date.now() - lastEmpty > 60_000) {
                         process.stdout.write(`[git-ci-runner] idle on ${os.hostname()} (${cfg.api})\n`);

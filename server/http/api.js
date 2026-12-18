@@ -285,7 +285,7 @@ function createApi(ctx) {
 
     r.post('/ci/runs/claim', h(async (req, res) => {
         if (!runnerOnly(req, res)) return undefined;
-        const job = await ci.claim((req.body && req.body.runner) || 'forge-runner');
+        const job = await ci.claim((req.body && req.body.runner) || 'forge-runner', req.body && Array.isArray(req.body.repos) ? req.body.repos : null);
         if (!job) return res.status(204).end();
         return res.json(job);
     }));
