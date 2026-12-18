@@ -75,7 +75,7 @@ reason.
 | network | install: loopback only, with the proxy on a Unix socket (the sandbox has no route anywhere else). test: no network namespace route at all |
 | limits | `--cpus 4`, `--memory 6144m` (swap the same), `--pids-limit 2048`, 30 minutes wall clock (configurable 30 s–1 h). A run past it is killed and reported `timed_out`; a runner that disappears is reaped by the service a minute after its limit |
 | capabilities | all dropped, `no-new-privileges`, a new session; bubblewrap also disables nested user namespaces |
-| concurrency | one live run per branch (the forge's rule); `concurrency` runs at once per runner (1 by default, 2 on the shared node, at most 8). Pull request branches are claimed before default-branch checks, oldest first within each |
+| concurrency | one live run per branch (the forge's rule); `concurrency` is the most runs at once per runner (1 by default, at most 32); before each claim the runner checks the machine has room (`maxLoad`, `minFreeMb`: runner/admit.js). Pull request branches are claimed before default-branch checks, oldest first within each |
 
 **What is not contained, and why.** A container is not a virtual machine: a kernel or runtime escape is still a
 host compromise, and the workstation is the busiest machine in the estate (it also runs the portal and agent jobs).
@@ -121,7 +121,7 @@ repositories) to `ov-node-01` (8 cores, 15 GB):
   lockfile → `npm ci`, a `package.json` alone → `npm install`; then `npm test`). A repository with no test script
   reports "Nothing to test here" instead of failing. A repository that needs more names its commands (Live skips
   onnxruntime's CUDA download; Games runs typecheck and lint like its workflow).
-- **Two runs at once** (`concurrency`, up to 8). The forge keeps one live run per repository, so they are always
+- **Several runs at once** (`concurrency`, up to 32, admitted by load and free memory). The forge keeps one live run per repository, so they are always
   different repositories. Each worker claims as `<host>/<n>`. Three was tried first: three full suites on the node's
   four cores took Live 14 minutes and Network 18 (GitHub: 8 and 12), so it runs two. The test phase sets
   `OV_TEST_TIMEOUT_SCALE=2` (`testTimeoutScale`; openvibe-shared's test runner 4.323.0 and later stretch each file's
