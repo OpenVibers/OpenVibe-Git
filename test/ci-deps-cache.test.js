@@ -153,21 +153,25 @@ const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: tr
         const scaledInstall = bwrapArgs({ workspace: ws, limits, proxySock: path.join(ws, 'p.sock'), testEnv: { OV_TEST_TIMEOUT_SCALE: '2' }, script: 'true' }).args;
         assert.ok(!scaledInstall.includes('OV_TEST_TIMEOUT_SCALE'));
         assert.ok(podmanArgs({ name: 'n', workspace: ws, image: 'img', limits, proxySock: null, testEnv: { OV_TEST_TIMEOUT_SCALE: '2' }, script: 'true' }).includes('OV_TEST_TIMEOUT_SCALE=2'));
+        const par = bwrapArgs({ workspace: ws, limits, proxySock: null, testEnv: { OV_SERIAL_PARALLEL: '2' }, script: 'true' }).args;
+        assert.strictEqual(par[par.indexOf('OV_SERIAL_PARALLEL') + 1], '2', 'the test phase gets OV_SERIAL_PARALLEL');
         assert.doesNotMatch(installScript('npm test', { proxy: false }), /NODE_USE_ENV_PROXY/);
 
         // ── The configuration ──
         const token = path.join(tmp, 'token');
         fs.writeFileSync(token, 'x'.repeat(40), { mode: 0o600 });
         const conf = path.join(tmp, 'ci.json');
-        fs.writeFileSync(conf, JSON.stringify({ tokenFile: token, concurrency: 8, testTimeoutScale: 2, repos: { 'OpenVibers/OpenVibe.Live': {} } }));
+        fs.writeFileSync(conf, JSON.stringify({ tokenFile: token, concurrency: 8, testTimeoutScale: 2, testSerialParallel: 2, repos: { 'OpenVibers/OpenVibe.Live': {} } }));
         const cfg = loadConfig({ GIT_CI_CONFIG: conf });
         assert.strictEqual(cfg.testTimeoutScale, 2);
+        assert.strictEqual(cfg.testSerialParallel, 2, 'Chrome test files at once (OV_SERIAL_PARALLEL)');
         assert.strictEqual(cfg.concurrency, 8);
         assert.ok(cfg.depsCache && cfg.sharedCache, 'both caches are on by default');
         assert.deepStrictEqual(registrations(cfg).map((r) => [r.full_name, r.install_command, r.test_command]), [['openvibers/openvibe.live', 'auto', 'auto']]);
         fs.writeFileSync(conf, JSON.stringify({ tokenFile: token, concurrency: 50, depsCache: '', sharedCache: '' }));
         const off = loadConfig({ GIT_CI_CONFIG: conf });
         assert.strictEqual(off.concurrency, 32, 'at most 32 workers (runner/admit.js decides how many run)');
+        assert.strictEqual(off.testSerialParallel, 0, 'unset: the test runner keeps Chrome files one at a time');
         assert.strictEqual(off.depsCache, '');
         assert.strictEqual(off.sharedCache, '');
 

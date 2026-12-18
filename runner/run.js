@@ -103,7 +103,12 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
     say(`[git-ci-runner] sandbox: ${engine.why}; ${Object.keys(cfg.repos).length} repositories configured`);
     const deps = cfg.depsCache ? createDepsCache({ root: cfg.depsCache, maxMb: cfg.depsCacheMb, log: say }) : null;
     if (cfg.sharedCache) for (const sub of ['npm', 'pnpm-store']) fs.mkdirSync(path.join(cfg.sharedCache, sub), { recursive: true, mode: 0o700 });
-    const testEnvBase = cfg.testTimeoutScale > 1 ? { OV_TEST_TIMEOUT_SCALE: String(cfg.testTimeoutScale) } : {};
+    // Read per job (12-18): the configuration reloads live, and a value read once at start never changed after a reload.
+    const testEnvBase = () => ({
+        ...(cfg.testTimeoutScale > 1 ? { OV_TEST_TIMEOUT_SCALE: String(cfg.testTimeoutScale) } : {}),
+        // openvibe-shared test-runner: how many of the serial (headless-Chrome) files run at once; unset = one at a time.
+        ...(cfg.testSerialParallel >= 1 ? { OV_SERIAL_PARALLEL: String(cfg.testSerialParallel) } : {}),
+    });
     const tests = cfg.testCache ? createTestCache({ root: cfg.testCache, log: say }) : null;
     // Every phase running now, across the runs this runner holds at once: stop() ends them all.
     const activeKills = new Set();
@@ -113,7 +118,7 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
         // The test-result cache (12-18): the default branch records (a full run), a branch reads and adds to its own.
         const onMain = !job.run || !job.repo || job.run.branch === (job.repo.default_branch || 'main');
         const testCache = tests ? tests.dirFor(job.repo && job.repo.full_name, onMain ? null : job.run.branch) : null;
-        const testEnv = { ...testEnvBase, ...(testCache && onMain ? { OV_TEST_CACHE: 'record' } : {}) };
+        const testEnv = { ...testEnvBase(), ...(testCache && onMain ? { OV_TEST_CACHE: 'record' } : {}) };
         const started = clock();
         const run = job.run;
         const runDir = path.join(cfg.workRoot, `run-${run.id}`);
