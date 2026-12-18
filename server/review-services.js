@@ -1,5 +1,6 @@
 'use strict';
 const { createClient } = require('openvibe-sdk/core');
+const { createCommunityClient } = require('openvibe-sdk/community');
 const { createServiceTokenClient } = require('openvibe-sdk/auth');
 const { createAiClient } = require('openvibe-sdk/ai');
 const { createNotificationsClient } = require('openvibe-sdk/notifications');
@@ -15,18 +16,24 @@ function createReviewServices(config, fetchImpl, injectedClient) {
     const client = injectedClient || createClient({ tokenProvider: tokens, fetch: fetchImpl, baseUrls: { network: config.networkInternalUrl } });
     const ai = createAiClient(client);
     const notifications = createNotificationsClient(client, { baseUrl: config.networkInternalUrl });
-    const community = (method, path, json, subject) => client.json({ service: 'community', audience: 'openvibe.community', method,
-        path: `/api/v1/comments${path}`, json, headers: { 'X-OV-Staff': '1', ...(subject ? { 'X-OV-Subject': subject } : {}) }, retries: 0, idempotencyKey: false });
+    // Community threads through openvibe-sdk/community (12-17, plan 10r step 2), as staff as before:
+    // review threads are opened hidden and review comments are posted for the change's author by the
+    // outbox drain; the address that queued the comment rides in its payload (see comment()).
+    const communityClient = createCommunityClient(client);
+    const staff = { staff: true };
+    const ADDRESS_RE = /^[0-9A-Fa-f:.]{2,45}$/;   // only an address goes in X-Forwarded-For (the SDK refuses anything else)
     return {
         async thread(kind, id) {
             // No repository names or content in a public resolve result. Hide before adding any content,
             // including public repos: changing a repo to private must never leave readable comments behind.
-            const out = await community('POST', '/threads/resolve', { ref: { service: 'git', type: kind, id } });
+            const out = await communityClient.comments.resolve({ service: 'git', type: kind, id }, staff);
             const thread = out.thread.id;
-            await community('PUT', `/threads/${encodeURIComponent(thread)}/visibility`, { visibility: 'hidden' });
+            await communityClient.comments.visibility(thread, 'hidden', staff);
             return thread;
         },
-        comment: (thread, message, subject) => community('POST', `/threads/${encodeURIComponent(thread)}/comments`, { message }, subject),
+        // The visitor's address (carried in the outbox payload from the request that queued the comment)
+        // is forwarded where it is an address, so Community's per-address limits count people.
+        comment: (thread, message, subject, ip) => communityClient.comments.create(thread, { message }, { ...staff, ...(subject ? { actingSubject: subject } : {}), ...(ip && ADDRESS_RE.test(String(ip).trim()) ? { forwardedFor: String(ip).trim() } : {}) }),
         notify: (subject, title, url) => notifications.push({ subjectId: subject, type: 'WATCH_TRIGGERED', title, message: title, url, category: 'social' }),
         async summary({ model, text, key, subject }) {
             // Choices is an explicit dependency: old AI versions must fail before starting a run.
