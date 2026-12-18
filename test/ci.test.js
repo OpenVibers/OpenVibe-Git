@@ -167,11 +167,17 @@ const ok = (body, status = 200) => ({ ok: status >= 200 && status < 300, status,
         const featureRun = await t.ctx.ci.onGithubPush(live2.row, { ...push(featureHead.sha, 'OpenVibers', live2.full), ref: 'refs/heads/feature' });
         assert.equal(featureRun.run.state, 'queued');
         assert.equal((await t.ctx.ci.runFor(live2.row, mainRun.run.id)).state, 'queued', 'a push to another branch leaves main\'s run alone');
+        // A pin bot branch queued before the feature still waits for it (12-18: a pin round must not hold people's PRs).
+        const pinHead = await t.ctx.git.commitFiles('openvibers', 'live2', { branch: 'pin-bump/openvibe-shared-v9.9.9', base: 'main', message: 'openvibe-shared v9.9.9', files: [{ path: 'p.txt', content: 'p\n' }], author });
+        const pinRun = await t.ctx.ci.onGithubPush(live2.row, { ...push(pinHead.sha, 'OpenVibers', live2.full), ref: 'refs/heads/pin-bump/openvibe-shared-v9.9.9' });
+        assert.equal(pinRun.run.state, 'queued');
         const claimedFeature = (await t.get('/api/v1/ci/runs/claim', { bearer: TOKEN, json: {} })).json();
         assert.equal(claimedFeature.run.id, featureRun.run.id, 'the pull request branch first, though main was queued earlier');
+        const claimedPin = (await t.get('/api/v1/ci/runs/claim', { bearer: TOKEN, json: {} })).json();
+        assert.equal(claimedPin.run.id, pinRun.run.id, 'then the pin bot, before main');
         const claimedMain = (await t.get('/api/v1/ci/runs/claim', { bearer: TOKEN, json: {} })).json();
         assert.equal(claimedMain.run.id, mainRun.run.id);
-        for (const id of [claimedFeature.run.id, claimedMain.run.id]) {
+        for (const id of [claimedFeature.run.id, claimedPin.run.id, claimedMain.run.id]) {
             assert.equal((await t.get(`/api/v1/ci/runs/${id}/status`, { bearer: TOKEN, json: { state: 'success' } })).status, 200);
         }
         // A deleted branch (a pull request merged with --delete-branch): its queued run stops, and the commit's status
