@@ -290,8 +290,15 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
                  SELECT r.id FROM git_ci_runs r JOIN git_repos g ON g.id = r.repo_id
                  WHERE r.state = 'queued'${names.length ? ` AND lower(g.owner_username || '/' || g.name) IN (${names.map(() => '?').join(', ')})` : ''}
                  -- 12-18: people's pull requests first, then the pin bot's (a round opens 40-60 at once and had made a
-                 -- helper's fix wait 16 minutes), then main.
-                 ORDER BY (r.branch = COALESCE(g.default_branch, 'main')) ASC, (r.branch LIKE 'pin-bump/%') ASC, r.created_at ASC
+                 -- helper's fix wait 16 minutes), then main. While a repository's main is red, its pin branches rank with
+                 -- people's pull requests: the fix for that red often rides one (Shared #860 carried the template pin that
+                 -- turned Shared's main red, and queued behind every other PR on the node).
+                 ORDER BY (r.branch = COALESCE(g.default_branch, 'main')) ASC,
+                          (r.branch LIKE 'pin-bump/%' AND COALESCE((
+                              SELECT m.state FROM git_ci_runs m
+                              WHERE m.repo_id = r.repo_id AND m.branch = COALESCE(g.default_branch, 'main') AND m.state IN ('success', 'failure')
+                              ORDER BY m.created_at DESC LIMIT 1), 'success') <> 'failure') ASC,
+                          r.created_at ASC
                  LIMIT 1 FOR UPDATE OF r SKIP LOCKED
              )
              UPDATE git_ci_runs r SET state = 'running', started_at = now(), runner = ?, updated_at = now()

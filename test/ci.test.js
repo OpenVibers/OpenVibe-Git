@@ -180,6 +180,20 @@ const ok = (body, status = 200) => ({ ok: status >= 200 && status < 300, status,
         for (const id of [claimedFeature.run.id, claimedPin.run.id, claimedMain.run.id]) {
             assert.equal((await t.get(`/api/v1/ci/runs/${id}/status`, { bearer: TOKEN, json: { state: 'success' } })).status, 200);
         }
+        // While main is red, a pin branch ranks with people's pull requests (12-18: the fix for a red main often rides a
+        // pin PR): a pin run queued before a feature is claimed first.
+        await t.store.execute("UPDATE git_ci_runs SET state = 'failure' WHERE id = ?", [claimedMain.run.id]);
+        const pin2Head = await t.ctx.git.commitFiles('openvibers', 'live2', { branch: 'pin-bump/openvibe-sdk-v9.9.9', base: 'main', message: 'openvibe-sdk v9.9.9', files: [{ path: 'p2.txt', content: 'p2\n' }], author });
+        const pin2Run = await t.ctx.ci.onGithubPush(live2.row, { ...push(pin2Head.sha, 'OpenVibers', live2.full), ref: 'refs/heads/pin-bump/openvibe-sdk-v9.9.9' });
+        const feature2Head = await t.ctx.git.commitFiles('openvibers', 'live2', { branch: 'feature2', base: 'main', message: 'Another feature', files: [{ path: 'f2.txt', content: 'f2\n' }], author });
+        const feature2Run = await t.ctx.ci.onGithubPush(live2.row, { ...push(feature2Head.sha, 'OpenVibers', live2.full), ref: 'refs/heads/feature2' });
+        const claimedPin2 = (await t.get('/api/v1/ci/runs/claim', { bearer: TOKEN, json: {} })).json();
+        assert.equal(claimedPin2.run.id, pin2Run.run.id, 'main is red: the earlier pin run first');
+        const claimedFeature2 = (await t.get('/api/v1/ci/runs/claim', { bearer: TOKEN, json: {} })).json();
+        assert.equal(claimedFeature2.run.id, feature2Run.run.id);
+        for (const id of [claimedPin2.run.id, claimedFeature2.run.id]) {
+            assert.equal((await t.get(`/api/v1/ci/runs/${id}/status`, { bearer: TOKEN, json: { state: 'success' } })).status, 200);
+        }
         // A deleted branch (a pull request merged with --delete-branch): its queued run stops, and the commit's status
         // says it was not run instead of staying pending.
         const goneHead = await t.ctx.git.commitFiles('openvibers', 'live2', { branch: 'gone', base: 'main', message: 'Soon merged', files: [{ path: 'g.txt', content: 'g\n' }], author: { name: 'OpenVibers', email: 'contact@openvibe.network' } });
