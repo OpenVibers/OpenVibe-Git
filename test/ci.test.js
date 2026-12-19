@@ -194,18 +194,36 @@ const ok = (body, status = 200) => ({ ok: status >= 200 && status < 300, status,
         for (const id of [claimedPin2.run.id, claimedFeature2.run.id]) {
             assert.equal((await t.get(`/api/v1/ci/runs/${id}/status`, { bearer: TOKEN, json: { state: 'success' } })).status, 200);
         }
-        // A shared library's pull request is claimed before other repositories' (12-18: every repo waits on Shared).
+        // Library priority applies only within the ordinary PR tier, not to healthy pin jobs or default branches.
         const lib = await make('openvibe.shared');
-        const appHead = await t.ctx.git.commitFiles('openvibers', 'live2', { branch: 'feature3', base: 'main', message: 'An app change', files: [{ path: 'f3.txt', content: 'f3\n' }], author });
-        const appRun = await t.ctx.ci.onGithubPush(live2.row, { ...push(appHead.sha, 'OpenVibers', live2.full), ref: 'refs/heads/feature3' });
-        const libHead = await t.ctx.git.commitFiles('openvibers', 'openvibe.shared', { branch: 'lib-change', base: 'main', message: 'A library change', files: [{ path: 'l.txt', content: 'l\n' }], author });
-        const libRun = await t.ctx.ci.onGithubPush(lib.row, { ...push(libHead.sha, 'OpenVibers', lib.full), ref: 'refs/heads/lib-change' });
-        const claimedLib = (await t.get('/api/v1/ci/runs/claim', { bearer: TOKEN, json: {} })).json();
-        assert.equal(claimedLib.run.id, libRun.run.id, 'the library\'s PR first, though the app\'s was queued earlier');
-        const claimedApp = (await t.get('/api/v1/ci/runs/claim', { bearer: TOKEN, json: {} })).json();
-        assert.equal(claimedApp.run.id, appRun.run.id);
-        for (const id of [claimedLib.run.id, claimedApp.run.id]) {
-            assert.equal((await t.get(`/api/v1/ci/runs/${id}/status`, { bearer: TOKEN, json: { state: 'success' } })).status, 200);
+        const queue = async (repo, branch, label) => {
+            const head = await t.ctx.git.commitFiles('openvibers', repo.row.name, {
+                branch, base: 'main', message: label, files: [{ path: 'ci-order.txt', content: label + '\n' }], author,
+            });
+            return (await t.ctx.ci.onGithubPush(repo.row, {
+                ...push(head.sha, 'OpenVibers', repo.full), ref: `refs/heads/${branch}`,
+            })).run;
+        };
+        // Keep both main jobs queued while the other branches are classified using the last completed main result.
+        const appMain = await queue(live2, 'main', 'older app main');
+        const appPin = await queue(live, 'pin-bump/sdk-healthy', 'older healthy app pin');
+        const repairPin = await queue(live2, 'pin-bump/sdk-repair', 'red-main app repair pin');
+        const appFeature = await queue(live2, 'feature3', 'ordinary app PR');
+        const libMain = await queue(lib, 'main', 'newer library main');
+        const libPin = await queue(lib, 'pin-bump/sdk-healthy', 'newer healthy library pin');
+        const libFeature = await queue(lib, 'lib-change', 'priority library PR');
+        for (const [expected, reason] of [
+            [libFeature, 'library PR first even when an app PR was queued earlier'],
+            [repairPin, 'red-main pin stays in the ordinary PR tier and keeps its FIFO position'],
+            [appFeature, 'ordinary app PR ahead of healthy pins, including library pins'],
+            [appPin, 'healthy pins stay FIFO across repos'],
+            [libPin, 'library healthy pin before main, not before ordinary PRs'],
+            [appMain, 'main jobs stay FIFO across repos'],
+            [libMain, 'newer library main last'],
+        ]) {
+            const result = (await t.get('/api/v1/ci/runs/claim', { bearer: TOKEN, json: {} })).json();
+            assert.equal(result.run.id, expected.id, reason);
+            assert.equal((await t.get(`/api/v1/ci/runs/${result.run.id}/status`, { bearer: TOKEN, json: { state: 'success' } })).status, 200);
         }
         // A deleted branch (a pull request merged with --delete-branch): its queued run stops, and the commit's status
         // says it was not run instead of staying pending.
