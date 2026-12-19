@@ -289,19 +289,18 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
             `WITH next AS (
                  SELECT r.id FROM git_ci_runs r JOIN git_repos g ON g.id = r.repo_id
                  WHERE r.state = 'queued'${names.length ? ` AND lower(g.owner_username || '/' || g.name) IN (${names.map(() => '?').join(', ')})` : ''}
-                 -- 12-18: people's pull requests first, then the pin bot's (a round opens 40-60 at once and had made a
-                 -- helper's fix wait 16 minutes), then main. While a repository's main is red, its pin branches rank with
-                 -- people's pull requests: the fix for that red often rides one (Shared #860 carried the template pin that
-                 -- turned Shared's main red, and queued behind every other PR on the node).
-                 -- 12-18 (speed audit): the shared libraries' pull requests first among PRs: every other repository waits on
-                 -- them (a Shared release carries the test cache and OV_TEST_PARALLEL to 70 repos; pin rounds follow it), and
-                 -- on a memory-bound node Shared's runs had queued an hour behind everyone's.
-                 ORDER BY (r.branch = COALESCE(g.default_branch, 'main')) ASC,
-                          (lower(g.name) IN ('openvibe.shared', 'openvibe.sdk', 'openvibe.contracts', 'openvibe.publishing')) DESC,
-                          (r.branch LIKE 'pin-bump/%' AND COALESCE((
-                              SELECT m.state FROM git_ci_runs m
-                              WHERE m.repo_id = r.repo_id AND m.branch = COALESCE(g.default_branch, 'main') AND m.state IN ('success', 'failure')
-                              ORDER BY m.created_at DESC LIMIT 1), 'success') <> 'failure') ASC,
+                 -- Libraries' PRs unblock downstream repos, so give them priority within the ordinary PR tier.
+                 -- A healthy repo's pin jobs must not jump that tier; a red-main pin can be the repair and joins it.
+                 -- Default-branch jobs stay last and FIFO across repos.
+                 ORDER BY CASE
+                              WHEN r.branch = COALESCE(g.default_branch, 'main') THEN 3
+                              WHEN r.branch LIKE 'pin-bump/%' AND COALESCE((
+                                  SELECT m.state FROM git_ci_runs m
+                                  WHERE m.repo_id = r.repo_id AND m.branch = COALESCE(g.default_branch, 'main') AND m.state IN ('success', 'failure')
+                                  ORDER BY m.created_at DESC LIMIT 1), 'success') <> 'failure' THEN 2
+                              WHEN lower(g.name) IN ('openvibe.shared', 'openvibe.sdk', 'openvibe.contracts', 'openvibe.publishing') THEN 0
+                              ELSE 1
+                          END,
                           r.created_at ASC
                  LIMIT 1 FOR UPDATE OF r SKIP LOCKED
              )
