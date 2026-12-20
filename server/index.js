@@ -23,7 +23,7 @@ function createLifecycle({ server, exit, signals, ctx } = {}) {
         signals,
         deadlineMs: 10_000,
         stop: [() => ctx.reviews && ctx.reviews.stop(), () => (mirrors ? mirrors.stop() : undefined), () => (official ? official.stop() : undefined), () => (checksIntake ? checksIntake.stop() : undefined), () => (ci ? ci.stop() : undefined)],
-        close: [() => catFiles.close(), () => (store ? store.close() : undefined)],
+        close: [() => (ctx.analytics ? ctx.analytics.stop() : undefined), () => catFiles.close(), () => (store ? store.close() : undefined)],
     });
 }
 
