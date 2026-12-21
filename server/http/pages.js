@@ -548,7 +548,20 @@ function createPageRoutes(ctx) {
 
     // ── Crawl artifacts and the API document ────────────────
     r.get('/robots.txt', (_req, res) => {
-        res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /auth/\nDisallow: /api/\n\nSitemap: ${config.baseUrl.replace(/\/+$/, '')}/sitemap.xml\n`);
+        const base = config.baseUrl.replace(/\/+$/, '');
+        res.type('text/plain').send([
+            '# Hello, agents and crawlers. The API reference has a Markdown twin: /docs.md (or ask /docs with Accept: text/markdown).',
+            `# Site map and command line recipes: ${base}/llms.txt · all text: ${base}/llms-full.txt`,
+            '# MCP and every OpenVibe site and tool: https://openvibe.network/agents',
+            '',
+            'User-agent: *',
+            'Allow: /',
+            'Disallow: /auth/',
+            'Disallow: /api/',
+            '',
+            `Sitemap: ${base}/sitemap.xml`,
+            '',
+        ].join('\n'));
     });
     r.get('/llms.txt', h(async (_req, res) => {
         const official = await repos.official();

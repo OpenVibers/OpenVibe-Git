@@ -28,6 +28,15 @@ const { boot } = require('./helpers/boot');
             assert.match(r.text, /^# OpenVibe Git API/);
             assert.match(r.text, /\n## For AI agents\n/);
         }
+        const robots = await t.get('/robots.txt');
+        assert.equal(robots.status, 200);
+        for (const line of [
+            '# Hello, agents and crawlers.',
+            'The API reference has a Markdown twin: /docs.md',
+            `# Site map and command line recipes: ${t.base}/llms.txt · all text: ${t.base}/llms-full.txt`,
+            '# MCP and every OpenVibe site and tool: https://openvibe.network/agents',
+        ]) assert.ok(robots.text.includes(line), `robots greeting: ${line}`);
+        assert.ok(robots.text.includes(`Sitemap: ${t.base}/sitemap.xml`), 'robots keeps the sitemap');
         const llms = await t.get('/llms.txt');
         assert.match(llms.text, /## For AI agents/);
         assert.match(llms.text, /\/\.well-known\/agent\.json\)/);
