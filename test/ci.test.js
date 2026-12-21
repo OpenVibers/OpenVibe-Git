@@ -80,6 +80,37 @@ const ok = (body, status = 200) => ({ ok: status >= 200 && status < 300, status,
         assert.equal((await t.ctx.ci.onGithubPush(stranger.row, push(stranger.head, 'OpenVibers', 'OpenVibers/SomewhereElse'))).skipped, 'not-this-repository');
         assert.equal((await t.ctx.ci.runsFor(stranger.row)).length, 0);
 
+        // A reviewed head may be removed from the queue only by its owner or the forge service.
+        const obsolete = await t.ctx.ci.enqueue(stranger.row, {
+            sha: stranger.head, branch: 'cx-old-review', pusher: 'openvibers',
+        });
+        const skip = `/api/v1/ci/runs/${obsolete.run.id}/skip`;
+        const identity = { repo: 'openvibers/stranger', branch: obsolete.run.branch, sha: obsolete.run.sha,
+            reason: 'Reviewer requested changes' };
+        assert.equal((await t.get(skip, { json: identity })).status, 401, 'signed-out request cannot skip a run');
+        assert.equal((await t.get(skip, { as: t.asUser('someone-else'), json: identity })).status, 403);
+        assert.equal((await t.get(skip, { bearer: TOKEN, json: { ...identity, repo: 'openvibers/live' } })).status, 404);
+        assert.equal((await t.get(skip, { bearer: TOKEN, json: { ...identity, branch: 'other' } })).status, 404);
+        assert.equal((await t.get(skip, { bearer: TOKEN, json: { ...identity, sha: '1'.repeat(40) } })).status, 404);
+        assert.equal((await t.get(skip, { as: owner, json: { ...identity, reason: '' } })).status, 422);
+        const skipped = await t.get(skip, { as: owner, json: identity });
+        assert.equal(skipped.status, 200, skipped.text);
+        assert.equal(skipped.json().run.state, 'superseded');
+        assert.ok(skipped.json().run.finished_at);
+        assert.match(skipped.json().run.description, /Reviewer requested changes/);
+        assert.ok(!(await t.get('/api/v1/ci/board')).json().queued.some(run => run.id === obsolete.run.id));
+        const skippedChecks = await t.get(`/api/v1/repos/openvibers/stranger/commits/${stranger.head}/statuses`);
+        assert.equal(skippedChecks.json().state, 'pending', 'skipping supplies no passing check');
+        assert.equal((await t.get(skip, { as: owner, json: identity })).status, 409);
+        const secondObsolete = await t.ctx.ci.enqueue(stranger.row, {
+            sha: stranger.head, branch: 'cx-second-review', pusher: 'openvibers',
+        });
+        const serviceSkip = await t.get(`/api/v1/ci/runs/${secondObsolete.run.id}/skip`, {
+            bearer: TOKEN, json: { ...identity, branch: secondObsolete.run.branch },
+        });
+        assert.equal(serviceSkip.status, 200);
+        assert.equal(serviceSkip.json().run.state, 'superseded');
+
         // Claim hands out the repository, the clone URL and the commands; a claim is one at a time.
         const claimed = await t.get('/api/v1/ci/runs/claim', { bearer: TOKEN, json: {} });
         assert.equal(claimed.status, 200, claimed.text);
@@ -89,6 +120,10 @@ const ok = (body, status = 200) => ({ ok: status >= 200 && status < 300, status,
         assert.equal(job.command.test, 'npm test');
         assert.equal(job.limits.timeout_seconds, 60);
         assert.equal((await t.get(`/api/v1/ci/runs/${job.run.id}/heartbeat`, { bearer: TOKEN })).json().state, 'running');
+        const skipActive = `/api/v1/ci/runs/${job.run.id}/skip`;
+        const activeIdentity = { ...identity, repo: job.repo.full_name, sha: job.run.sha, branch: job.run.branch };
+        assert.equal((await t.get(skipActive, { bearer: TOKEN, json: activeIdentity })).status, 409, 'runner already claimed it');
+
 
         // Log chunks reach the run and its page; the verdict becomes the commit status.
         assert.equal((await t.get(`/api/v1/ci/runs/${job.run.id}/log`, { bearer: TOKEN, json: { chunk: 'installing…\n' } })).status, 200);
@@ -96,6 +131,8 @@ const ok = (body, status = 200) => ({ ok: status >= 200 && status < 300, status,
         const done = await t.get(`/api/v1/ci/runs/${job.run.id}/status`, { bearer: TOKEN, json: { state: 'success', description: 'Forge runner passed in 9s', exit_code: 0, duration_ms: 9000 } });
         assert.equal(done.status, 200, done.text);
         assert.equal(done.json().run.state, 'success');
+        assert.equal((await t.get(skipActive, { as: owner, json: activeIdentity })).status, 409, 'the run already finished');
+
         statuses = await t.get(`/api/v1/repos/openvibers/live/commits/${live.head}/statuses`);
         assert.equal(statuses.json().state, 'success');
         const page = await t.get(`/openvibers/live/ci/${job.run.id}`);

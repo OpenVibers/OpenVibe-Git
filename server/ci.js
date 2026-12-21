@@ -440,6 +440,28 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
         };
     }
 
+    /** Keep the compare and transition in one statement so a runner that won the claim keeps the run. */
+    async function skipQueued(repo, id, { branch, sha, reason }) {
+        const ref = cleanBranch(branch);
+        if (typeof sha !== 'string' || !SHA_RE.test(sha)) throw fail(422, 'ci.sha_invalid', 'Supply the full commit SHA.');
+        const why = typeof reason === 'string' ? reason.trim() : '';
+        if (!why || why.length > 240 || /[\u0000-\u001f\u007f]/.test(why)) {
+            throw fail(422, 'ci.reason_invalid', 'Supply a reason of 1–240 characters on one line.');
+        }
+        const args = [repo.id, id, ref, sha];
+        const run = await store.maybe(
+            `UPDATE git_ci_runs SET state = 'superseded', description = ?, finished_at = now(), updated_at = now()
+             WHERE repo_id = ? AND id = ? AND branch = ? AND sha = ? AND state = 'queued' RETURNING *`,
+            [`Not run: ${why}`, ...args],
+        );
+        if (run) return rowToRun(run, { baseUrl: base(), owner: repo.owner_username, name: repo.name });
+        const known = await store.maybe(
+            'SELECT state FROM git_ci_runs WHERE repo_id = ? AND id = ? AND branch = ? AND sha = ?', args,
+        );
+        if (!known) throw fail(404, 'ci.run_not_found', 'No such run for this repository, branch and commit.');
+        throw fail(409, 'ci.run_not_queued', 'Only a queued run can be skipped.');
+    }
+
     async function runFor(row, id) {
         const run = await store.maybe('SELECT * FROM git_ci_runs WHERE id = ? AND repo_id = ?', [text(id, 100), row.id]);
         return rowToRun(run, { baseUrl: base(), owner: row.owner_username, name: row.name, log: true });
@@ -459,7 +481,7 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
     function stop() { if (timer) clearInterval(timer); timer = null; }
 
     return {
-        onGithubPush, onForgePush, registerRepos, manual, enqueue, claim, heartbeat, appendLog, finish, reap, board,
+        onGithubPush, onForgePush, registerRepos, manual, enqueue, claim, heartbeat, appendLog, finish, reap, board, skipQueued,
         runsFor, runFor, configFor, settingsFor, enabledFor, member, rowToRun, start, stop,
         STATES, CONTEXT, SHA_RE, BRANCH_RE,
     };
