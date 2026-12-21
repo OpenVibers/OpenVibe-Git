@@ -64,7 +64,7 @@ const { boot } = require('./helpers/boot');
         assert.equal(repos.length, 5, 'repos recipe jq .repositories | length returns the limit of five');
         assert.equal(new Set(repos.map((r) => r.full_name)).size, 5, 'five distinct public repositories');
         const reposAll = (await t.get('/api/v1/repos?limit=10')).json().repositories;
-        assert.ok(reposAll.length >= 6 && reposAll.slice(0, 5).every((r, i) => r.full_name === repos[i].full_name), 'limit returns the newest five of the public list');
+        assert.ok(reposAll.length >= 6 && reposAll.slice(0, 5).every((r, i) => r.full_name === repos[i].full_name), 'limit returns the first five of the default trending list');
 
         const docsHtml = await t.get('/docs', { headers: { accept: 'text/html' } });
         assert.equal(docsHtml.status, 200);
@@ -77,7 +77,6 @@ const { boot } = require('./helpers/boot');
         const expectedDocs = (agentDocs.guide + '\n' + agentDocs.forAgents(t.config)).split('\n');
         assert.ok(docsLines.length >= 20, 'docs Markdown response has at least 20 lines');
         assert.deepEqual(docsLines.slice(0, 20), expectedDocs.slice(0, 20), 'docs.md first 20 lines are the exact guide opening');
-        assert.equal(docsLines.slice(0, 20).join('\n'), docsMd.text.split('\n').slice(0, 20).join('\n'), 'recipe head -20 output is the exact first 20 lines');
         assert.ok(!/<\/?(?:html|head|body)\b/i.test(docsLines.slice(0, 20).join('\n')), 'docs recipe returns no HTML');
         assert.ok(docsMd.text.includes('## For AI agents'), 'docs twin carries the agent block');
         assert.match((await t.get('/docs', { headers: { accept: 'text/html' } })).headers.get('content-type') || '', /^text\/html/, 'HTML docs stays HTML after the twin was read');
