@@ -33,6 +33,54 @@ const { boot } = require('./helpers/boot');
         assert.match(llms.text, /\/\.well-known\/agent\.json\)/);
         assert.equal((await t.get('/mcp')).status, 404);
         assert.equal((await t.get('/other/unknown.md')).status, 404);
-        process.stdout.write('Git agent manifest, docs, OpenAPI, Markdown, and negative routes passed\n');
+
+        // Command line recipes: exact printed commands and fixed Node HTTP verification against the local fixture.
+        const base = t.base;
+        const block = /## Command line[\s\S]*?```sh\n([\s\S]*?)```/.exec(llms.text);
+        assert.ok(block, 'llms.txt has a fenced Command line shell block');
+        const commands = block[1].split('\n').map((line) => line.trim()).filter((line) => line.startsWith('curl '));
+        assert.deepEqual(commands, [
+            `curl -fsS "${base}/openapi.json" | jq '.paths | keys | length'`,
+            `curl -fsS "${base}/api/v1/repos?limit=5" | jq '.repositories | length'`,
+            `curl -fsS "${base}/docs.md" | head -20`,
+        ], 'all three complete printed recipes match exactly');
+        assert.ok(llms.text.indexOf('## Command line') < llms.text.indexOf('## Optional'), 'command line comes before Optional');
+
+        const specRes = await t.get('/openapi.json');
+        assert.equal(specRes.status, 200);
+        const expectedPaths = [
+            '/api/v1/repos', '/api/v1/repos/{owner}/{name}', '/api/v1/repos/{owner}/{name}/tree', '/api/v1/repos/{owner}/{name}/blob',
+            '/api/v1/repos/{owner}/{name}/commits', '/api/v1/repos/{owner}/{name}/archive/{ref}.tar.gz',
+            '/api/v1/repos/{owner}/{name}/commits/{sha}/statuses', '/api/v1/repos/{owner}/{name}/insights', '/api/v1/tokens',
+        ];
+        assert.deepEqual(Object.keys(specRes.json().paths).sort(), expectedPaths.slice().sort(), 'OpenAPI path count is the actual nine routes');
+
+        const sam = t.asUser('cmd-demo');
+        for (let i = 0; i < 6; i++) await t.ctx.repos.create({ actor: sam, name: `recipe-demo-${i}`, starter: 'empty', visibility: 'public' });
+        const reposRes = await t.get('/api/v1/repos?limit=5');
+        assert.equal(reposRes.status, 200);
+        assert.match(reposRes.headers.get('content-type') || '', /application\/json/);
+        const repos = reposRes.json().repositories;
+        assert.equal(repos.length, 5, 'repos recipe jq .repositories | length returns the limit of five');
+        assert.equal(new Set(repos.map((r) => r.full_name)).size, 5, 'five distinct public repositories');
+        const reposAll = (await t.get('/api/v1/repos?limit=10')).json().repositories;
+        assert.ok(reposAll.length >= 6 && reposAll.slice(0, 5).every((r, i) => r.full_name === repos[i].full_name), 'limit returns the newest five of the public list');
+
+        const docsHtml = await t.get('/docs', { headers: { accept: 'text/html' } });
+        assert.equal(docsHtml.status, 200);
+        assert.match(docsHtml.headers.get('content-type') || '', /^text\/html/);
+        const docsMd = await t.get('/docs.md');
+        assert.equal(docsMd.status, 200);
+        assert.match(docsMd.headers.get('content-type') || '', /^text\/markdown/);
+        const docsLines = docsMd.text.split('\n');
+        const agentDocs = require('../server/agent-descriptor');
+        const expectedDocs = (agentDocs.guide + '\n' + agentDocs.forAgents(t.config)).split('\n');
+        assert.ok(docsLines.length >= 20, 'docs Markdown response has at least 20 lines');
+        assert.deepEqual(docsLines.slice(0, 20), expectedDocs.slice(0, 20), 'docs.md first 20 lines are the exact guide opening');
+        assert.equal(docsLines.slice(0, 20).join('\n'), docsMd.text.split('\n').slice(0, 20).join('\n'), 'recipe head -20 output is the exact first 20 lines');
+        assert.ok(!/<\/?(?:html|head|body)\b/i.test(docsLines.slice(0, 20).join('\n')), 'docs recipe returns no HTML');
+        assert.ok(docsMd.text.includes('## For AI agents'), 'docs twin carries the agent block');
+        assert.match((await t.get('/docs', { headers: { accept: 'text/html' } })).headers.get('content-type') || '', /^text\/html/, 'HTML docs stays HTML after the twin was read');
+        process.stdout.write('Git agent manifest, docs, OpenAPI, Markdown, command line recipes, and negative routes passed\n');
     } finally { await t.close(); }
 })().catch((err) => { process.stderr.write(String(err.stack || err) + '\n'); process.exitCode = 1; });

@@ -552,12 +552,21 @@ function createPageRoutes(ctx) {
     });
     r.get('/llms.txt', h(async (_req, res) => {
         const official = await repos.official();
+        const base = config.baseUrl.replace(/\/+$/, '');
         const lines = [
             '# OpenVibe Git', '', '> Git for OpenVibe: host code with your OpenVibe account, browse it, mirror GitHub, and clone it to your computer with Link.', '',
             'Every page is server-rendered. A public repository is readable at /<owner>/<name>; its files at /<owner>/<name>/tree and /<owner>/<name>/blob (ref and path are query parameters); a ref as a tarball at /<owner>/<name>/archive/<ref>.tar.gz. The API is /api/v1/repos.', '',
             '## Official repositories', '',
-            ...official.map((o) => `- [${o.full_name}](${config.baseUrl.replace(/\/+$/, '')}/${o.full_name}): ${o.description || 'The OpenVibe projects.'}`), '',
-            agentDocs.forAgents(config), '## Optional', '', `- [Full text (llms-full.txt)](${config.baseUrl.replace(/\/+$/, '')}/llms-full.txt): each official repository's README`, '',
+            ...official.map((o) => `- [${o.full_name}](${base}/${o.full_name}): ${o.description || 'The OpenVibe projects.'}`), '',
+            agentDocs.forAgents(config),
+            '## Command line', '',
+            'Public Git JSON and Markdown with curl and jq:', '',
+            '```sh',
+            `curl -fsS "${base}/openapi.json" | jq '.paths | keys | length'`,
+            `curl -fsS "${base}/api/v1/repos?limit=5" | jq '.repositories | length'`,
+            `curl -fsS "${base}/docs.md" | head -20`,
+            '```', '',
+            '## Optional', '', `- [Full text (llms-full.txt)](${base}/llms-full.txt): each official repository's README`, '',
         ];
         res.type('text/plain').send(lines.join('\n'));
     }));
