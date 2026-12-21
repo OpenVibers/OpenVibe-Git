@@ -30,6 +30,14 @@ superseding each other). A newer push to a branch supersedes that branch's queue
 The newer run then starts. The repository's `forge/test` status is pending from enqueue, and success, failure or
 error when the runner reports; a timed-out run is a failure.
 
+## Skip a queued run
+
+`POST /api/v1/ci/runs/<id>/skip` accepts the repository's owner or the forge service token. Send
+`{"repo":"openvibers/example","branch":"cx-example","sha":"<full commit SHA>","reason":"Review requested changes"}`.
+The run ID, repository, branch and commit must all match. The reason is visible on the run page.
+The forge records the run as `superseded` and removes it from the queue. A run claimed by a runner or
+already finished returns `409`. The request leaves the commit's checks as they were, and a new push has its own checks.
+
 ## What a run does
 
 1. The runner claims one queued run from `POST /api/v1/ci/runs/claim` (its own token).
