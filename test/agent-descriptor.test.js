@@ -78,6 +78,13 @@ const { boot } = require('./helpers/boot');
         const docsHtml = await t.get('/docs', { headers: { accept: 'text/html' } });
         assert.equal(docsHtml.status, 200);
         assert.match(docsHtml.headers.get('content-type') || '', /^text\/html/);
+        const signedInDocs = await t.get('/docs', { as: t.asUser('docs-reader'), headers: { accept: 'text/html' } });
+        assert.match(signedInDocs.headers.get('cache-control') || '', /no-store/, 'signed-in HTML keeps its no-store policy');
+        for (const response of [docsHtml, await t.get('/docs'), signedInDocs]) {
+            const vary = String(response.headers.get('vary') || '').split(',').map((v) => v.trim().toLowerCase());
+            assert.ok(vary.includes('accept'), 'HTML docs retains Vary: Accept for the Markdown twin: ' + response.headers.get('vary'));
+            assert.ok(vary.includes('cookie'), 'HTML docs still varies on Cookie: ' + response.headers.get('vary'));
+        }
         const docsMd = await t.get('/docs.md');
         assert.equal(docsMd.status, 200);
         assert.match(docsMd.headers.get('content-type') || '', /^text\/markdown/);
