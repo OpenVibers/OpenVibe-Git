@@ -400,8 +400,7 @@
 .git-review-head { margin-bottom: 12px; }
 .git-crumb a { color: var(--text-secondary); font-weight: 600; }
 .git-crumb a:hover { color: var(--accent); }
-.git-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px 18px; padding: 0 16px; border-bottom: 1px solid var(--border); }
-.git-tabs::-webkit-scrollbar { display: none; }
+.git-tabs { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px 18px; padding: 0 16px; border-bottom: 1px solid var(--border); flex-wrap: nowrap; }
 .git-tabs a { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--text-secondary); font-weight: 600; white-space: nowrap; }
 .git-tabs a:hover { color: var(--text-primary); }
 .git-tabs a[aria-current="page"] { color: var(--text-primary); border-bottom-color: var(--accent); }
@@ -563,5 +562,5 @@
 /* Task 81 (12-16): the Explore search field shows focus on its box (#1207). */
 .git-search-box:focus-within { outline: 2px solid var(--accent, #3b82f6); outline-offset: 2px; }
 
-/* Task 113 (12-16): the repo tabs wrap instead of clipping Releases at 1024 (#1129). */
-.git-tabs { flex-wrap: wrap; overflow-x: visible; scrollbar-width: auto; }
+/* Task 113 (12-16): the repo tabs stay on one scroll strip instead of wrapping/clipping (#1129). */
+.git-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }

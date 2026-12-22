@@ -105,7 +105,7 @@ function explore({ viewer, repositories = [], query = '', filters = {}, next = n
   <select name="sort" aria-label="Sort"><option value="trending"${filters.sort === 'trending' ? ' selected' : ''}>Trending</option><option value="pushed"${filters.sort === 'pushed' ? ' selected' : ''}>Recently pushed</option><option value="stars"${filters.sort === 'stars' ? ' selected' : ''}>Most starred</option><option value="new"${filters.sort === 'new' ? ' selected' : ''}>Newest</option></select>
   <button class="ovk-btn ovk-btn--primary" type="submit">Search</button>
 </form>
-<nav class="git-filters" aria-label="Filters">
+<nav class="git-filters" aria-label="Filters" data-ov-scroll="strip">
   ${chip('all', 'All', keep({}), !filters.official && !filters.mirror && !filters.mine && !filters.starred)}
   ${chip('official', 'Official', keep({ official: 1 }), filters.official)}
   ${chip('mirror', 'Mirrors', keep({ mirror: 1 }), filters.mirror)}
@@ -135,7 +135,7 @@ function repoTabs(row, active, ref) {
         ['contributors', 'Contributors', `${base}/contributors`],
         ['insights', 'Insights', `${base}/insights`],
     ];
-    return `<nav class="git-tabs" aria-label="Repository">${tabs.map(([key, label, href]) => `<a class="git-tab${active === key ? ' is-on' : ''}" href="${esc(href)}${key === 'commits' && ref ? qs({ ref }) : ''}"${active === key ? ' aria-current="page"' : ''}>${esc(label)}</a>`).join('')}</nav>`;
+    return `<nav class="git-tabs" aria-label="Repository" data-ov-scroll="strip">${tabs.map(([key, label, href]) => `<a class="git-tab${active === key ? ' is-on' : ''}" href="${esc(href)}${key === 'commits' && ref ? qs({ ref }) : ''}"${active === key ? ' aria-current="page"' : ''}>${esc(label)}</a>`).join('')}</nav>`;
 }
 
 const RETIRED_REPOS = new Map([

@@ -25,7 +25,7 @@ function wrap(r, title, body, tab = '') {
     const tabs = [['code', 'Code', b], ['changes', 'Changes', `${b}/changes`], ['issues', 'Issues', `${b}/issues`], ['search', 'Search code', `${b}/search`],
         ['compare', 'Compare', `${b}/compare/${encodeURIComponent(r.default_branch)}...${encodeURIComponent(r.default_branch)}`]];
     return `<div class="git-review"><header class="git-page-head git-review-head"><p class="git-crumb"><a href="${b}">${esc(r.owner_username)}/${esc(r.name)}</a></p><h1>${esc(title)}</h1></header>
-<nav class="git-tabs" aria-label="Repository review">${tabs.map(([id, label, href]) => `<a href="${href}"${id === tab ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>${body}</div>`;
+<nav class="git-tabs" aria-label="Repository review" data-ov-scroll="strip">${tabs.map(([id, label, href]) => `<a href="${href}"${id === tab ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>${body}</div>`;
 }
 
 /** The changed files: a summary row, then one card per file with its diff; comments sit under the line they are about. */
