@@ -22,6 +22,10 @@ function createAnalyticsCollector({ config, fetchImpl, log = console, env = proc
                 scope: 'network.analytics.ingest', fetchImpl,
             })
             : null;
+        if (!tokens) {
+            log.warn('[OpenVibe.Git] analytics collector off: no service credentials (OV_OAUTH_CLIENT_SECRET / Network internal URL) for network.analytics.ingest');
+            return null;
+        }
         let site = 'git.openvibe.codes';
         try { site = new URL(config.baseUrl).hostname || site; } catch { /* keep the canonical Git host */ }
         return collect({

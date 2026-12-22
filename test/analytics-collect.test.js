@@ -17,6 +17,18 @@ const CONFIG = { baseUrl: 'https://git.openvibe.codes', oauth: { clientId: 'git'
     }), null, 'half-configured is off');
     assert.strictEqual(warnings.length, 1, 'one warning for half-configured');
 
+    const noCredsWarnings = [];
+    const ingestEnv = { ANALYTICS_INGEST_URL: 'https://network.test/api/v1/analytics/ingest', ANALYTICS_VISITOR_KEY: Buffer.alloc(32, 23).toString('base64url') };
+    assert.strictEqual(createAnalyticsCollector({
+        config: { ...CONFIG, oauth: { clientId: 'git', clientSecret: '' } }, fetchImpl: () => { throw new Error('no fetch'); },
+        env: ingestEnv, log: { warn: (m) => noCredsWarnings.push(m) },
+    }), null, 'missing OAuth secret: no collector mounted');
+    assert.strictEqual(noCredsWarnings.length, 1, 'one warning for missing service credentials');
+    assert.strictEqual(createAnalyticsCollector({
+        config: { ...CONFIG, networkInternalUrl: '' }, fetchImpl: () => { throw new Error('no fetch'); },
+        env: ingestEnv, log: { warn() {} },
+    }), null, 'missing Network internal URL: no collector mounted');
+
     const seen = { tokens: [], batches: [] };
     const fakeNetwork = http.createServer(async (req, res) => {
         const chunks = [];
