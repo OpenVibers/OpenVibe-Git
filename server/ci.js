@@ -68,6 +68,7 @@ function rowToRun(row, { baseUrl = '', owner = null, name = null, log = false } 
         finished_at: row.finished_at || null,
         duration_ms: row.duration_ms == null ? null : Number(row.duration_ms),
         created_at: row.created_at,
+        first_at: row.first_at || null,
         url: full ? `${String(baseUrl).replace(/\/+$/, '')}/${full}/ci/${row.id}` : null,
         ...(log ? { log: row.log || '' } : {}),
     };
@@ -289,10 +290,12 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
             `WITH next AS (
                  SELECT r.id FROM git_ci_runs r JOIN git_repos g ON g.id = r.repo_id
                  WHERE r.state = 'queued'${names.length ? ` AND lower(g.owner_username || '/' || g.name) IN (${names.map(() => '?').join(', ')})` : ''}
+                 -- A run moved to the front (moveFirst) is taken before every tier, in the order they were moved.
                  -- Libraries' PRs unblock downstream repos, so give them priority within the ordinary PR tier.
                  -- A healthy repo's pin jobs must not jump that tier; a red-main pin can be the repair and joins it.
                  -- Default-branch jobs stay last and FIFO across repos.
-                 ORDER BY CASE
+                 ORDER BY r.first_at ASC NULLS LAST,
+                          CASE
                               WHEN r.branch = COALESCE(g.default_branch, 'main') THEN 3
                               WHEN r.branch LIKE 'pin-bump/%' AND COALESCE((
                                   SELECT m.state FROM git_ci_runs m
@@ -407,10 +410,10 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
      */
     async function board({ limit = 60 } = {}) {
         const n = Math.max(1, Math.min(200, Number(limit) || 60));
-        const cols = 'r.id, r.repo_id, r.sha, r.branch, r.pusher, r.source, r.state, r.description, r.exit_code, r.log_bytes, r.runner, r.started_at, r.finished_at, r.duration_ms, r.created_at, g.owner_username, g.name';
+        const cols = 'r.id, r.repo_id, r.sha, r.branch, r.pusher, r.source, r.state, r.description, r.exit_code, r.log_bytes, r.runner, r.started_at, r.finished_at, r.duration_ms, r.created_at, r.first_at, g.owner_username, g.name';
         const live = await store.many(
             `SELECT ${cols} FROM git_ci_runs r JOIN git_repos g ON g.id = r.repo_id
-             WHERE r.state IN ('queued', 'running') AND g.visibility = 'public' ORDER BY r.created_at ASC LIMIT 200`, [],
+             WHERE r.state IN ('queued', 'running') AND g.visibility = 'public' ORDER BY r.first_at ASC NULLS LAST, r.created_at ASC LIMIT 200`, [],
         );
         const recent = await store.many(
             `SELECT ${cols} FROM git_ci_runs r JOIN git_repos g ON g.id = r.repo_id
@@ -454,12 +457,29 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
              WHERE repo_id = ? AND id = ? AND branch = ? AND sha = ? AND state = 'queued' RETURNING *`,
             [`Not run: ${why}`, ...args],
         );
+        return await queuedOnly(repo, run, args, 'Only a queued run can be skipped.');
+    }
+
+    /** To the front of the queue, behind the ones moved there before it. Asking again keeps its place. */
+    async function moveFirst(repo, id, { branch, sha }) {
+        const ref = cleanBranch(branch);
+        if (typeof sha !== 'string' || !SHA_RE.test(sha)) throw fail(422, 'ci.sha_invalid', 'Supply the full commit SHA.');
+        const args = [repo.id, id, ref, sha];
+        const run = await store.maybe(
+            `UPDATE git_ci_runs SET first_at = COALESCE(first_at, clock_timestamp()), updated_at = now()
+             WHERE repo_id = ? AND id = ? AND branch = ? AND sha = ? AND state = 'queued' RETURNING *`, args,
+        );
+        return await queuedOnly(repo, run, args, 'Only a queued run can be moved.');
+    }
+
+    /** The run an update of a queued run returned, or why it changed nothing. */
+    async function queuedOnly(repo, run, args, notQueued) {
         if (run) return rowToRun(run, { baseUrl: base(), owner: repo.owner_username, name: repo.name });
         const known = await store.maybe(
             'SELECT state FROM git_ci_runs WHERE repo_id = ? AND id = ? AND branch = ? AND sha = ?', args,
         );
         if (!known) throw fail(404, 'ci.run_not_found', 'No such run for this repository, branch and commit.');
-        throw fail(409, 'ci.run_not_queued', 'Only a queued run can be skipped.');
+        throw fail(409, 'ci.run_not_queued', notQueued);
     }
 
     async function runFor(row, id) {
@@ -481,7 +501,7 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
     function stop() { if (timer) clearInterval(timer); timer = null; }
 
     return {
-        onGithubPush, onForgePush, registerRepos, manual, enqueue, claim, heartbeat, appendLog, finish, reap, board, skipQueued,
+        onGithubPush, onForgePush, registerRepos, manual, enqueue, claim, heartbeat, appendLog, finish, reap, board, skipQueued, moveFirst,
         runsFor, runFor, configFor, settingsFor, enabledFor, member, rowToRun, start, stop,
         STATES, CONTEXT, SHA_RE, BRANCH_RE,
     };
