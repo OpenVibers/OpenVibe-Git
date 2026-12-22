@@ -262,6 +262,40 @@ const ok = (body, status = 200) => ({ ok: status >= 200 && status < 300, status,
             assert.equal(result.run.id, expected.id, reason);
             assert.equal((await t.get(`/api/v1/ci/runs/${result.run.id}/status`, { bearer: TOKEN, json: { state: 'success' } })).status, 200);
         }
+        // An approved commit's run goes before every tier, even main's; in the order they were moved, and asking twice keeps
+        // the place. Only the owner or the forge service may, and only while it is queued.
+        const early = await queue(lib, 'early-library', 'an earlier library PR');
+        const approvedMain = await queue(live2, 'main', 'approved, on main');
+        const approvedPin = await queue(live, 'pin-bump/sdk-approved', 'approved pin');
+        const toFront = (run, repo, as = { bearer: TOKEN }) => t.get(`/api/v1/ci/runs/${run.id}/first`, { ...as, json: { repo, branch: run.branch, sha: run.sha } });
+        assert.equal((await toFront(approvedPin, live.full, {})).status, 401);
+        assert.equal((await toFront(approvedPin, live.full, { as: t.asUser('someone-else') })).status, 403);
+        assert.equal((await toFront({ ...approvedPin, sha: '1'.repeat(40) }, live.full)).status, 404);
+        const moved = await toFront(approvedPin, live.full);
+        assert.equal(moved.status, 200, moved.text);
+        assert.equal(moved.json().run.state, 'queued');
+        assert.ok(moved.json().run.first_at);
+        assert.equal((await toFront(approvedMain, live2.full, { as: owner })).status, 200);
+        assert.equal((await toFront(approvedPin, live.full)).json().run.first_at, moved.json().run.first_at);
+        // The clock says nothing about the order: here the first one moved reads as the later, then both as the same moment.
+        await t.store.execute("UPDATE git_ci_runs SET first_at = now() + interval '1 hour' WHERE id = ?", [approvedPin.id]);
+        assert.deepStrictEqual((await t.get('/api/v1/ci/board')).json().queued.slice(0, 2).map((r) => r.id), [approvedPin.id, approvedMain.id]);
+        await t.store.execute('UPDATE git_ci_runs SET first_at = now() WHERE id IN (?, ?)', [approvedPin.id, approvedMain.id]);
+        // A queue longer than the page leaves the running runs on it.
+        await t.store.execute(
+            `INSERT INTO git_ci_runs (id, repo_id, sha, branch, source, state, description, first_seq, first_at, created_at)
+             SELECT 'cir_long' || n, ?, ?, 'long-' || n, 'github', 'queued', 'x', 1000000 + n, now(), now() FROM generate_series(1, 210) n`, [lib.row.id, lib.head]);
+        await t.store.execute("UPDATE git_ci_runs SET state = 'running', started_at = now() WHERE id = 'cir_long210'");
+        const long = (await t.get('/api/v1/ci/board')).json();
+        assert.deepStrictEqual([long.running.map((r) => r.id), long.queued.length], [['cir_long210'], 200]);
+        await t.store.execute("DELETE FROM git_ci_runs WHERE id LIKE 'cir_long%'");
+        assert.deepStrictEqual((await t.get('/api/v1/ci/board')).json().queued.slice(0, 3).map((r) => r.id), [approvedPin.id, approvedMain.id, early.id]);
+        for (const expected of [approvedPin, approvedMain, early]) {
+            const result = (await t.get('/api/v1/ci/runs/claim', { bearer: TOKEN, json: {} })).json();
+            assert.equal(result.run.id, expected.id, expected.branch);
+            assert.equal((await toFront(expected, result.repo.full_name)).status, 409, 'a runner has it');
+            assert.equal((await t.get(`/api/v1/ci/runs/${result.run.id}/status`, { bearer: TOKEN, json: { state: 'success' } })).status, 200);
+        }
         // A deleted branch (a pull request merged with --delete-branch): its queued run stops, and the commit's status
         // says it was not run instead of staying pending.
         const goneHead = await t.ctx.git.commitFiles('openvibers', 'live2', { branch: 'gone', base: 'main', message: 'Soon merged', files: [{ path: 'g.txt', content: 'g\n' }], author: { name: 'OpenVibers', email: 'contact@openvibe.network' } });
