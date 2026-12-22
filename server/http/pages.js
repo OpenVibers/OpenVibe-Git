@@ -548,16 +548,38 @@ function createPageRoutes(ctx) {
 
     // ── Crawl artifacts and the API document ────────────────
     r.get('/robots.txt', (_req, res) => {
-        res.type('text/plain').send(`User-agent: *\nAllow: /\nDisallow: /auth/\nDisallow: /api/\n\nSitemap: ${config.baseUrl.replace(/\/+$/, '')}/sitemap.xml\n`);
+        const base = config.baseUrl.replace(/\/+$/, '');
+        res.type('text/plain').send([
+            '# Hello, agents and crawlers. The API reference has a Markdown twin: /docs.md (or ask /docs with Accept: text/markdown).',
+            `# Site map and command line recipes: ${base}/llms.txt · all text: ${base}/llms-full.txt`,
+            '# MCP and every OpenVibe site and tool: https://openvibe.network/agents',
+            '',
+            'User-agent: *',
+            'Allow: /',
+            'Disallow: /auth/',
+            'Disallow: /api/',
+            '',
+            `Sitemap: ${base}/sitemap.xml`,
+            '',
+        ].join('\n'));
     });
     r.get('/llms.txt', h(async (_req, res) => {
         const official = await repos.official();
+        const base = config.baseUrl.replace(/\/+$/, '');
         const lines = [
             '# OpenVibe Git', '', '> Git for OpenVibe: host code with your OpenVibe account, browse it, mirror GitHub, and clone it to your computer with Link.', '',
             'Every page is server-rendered. A public repository is readable at /<owner>/<name>; its files at /<owner>/<name>/tree and /<owner>/<name>/blob (ref and path are query parameters); a ref as a tarball at /<owner>/<name>/archive/<ref>.tar.gz. The API is /api/v1/repos.', '',
             '## Official repositories', '',
-            ...official.map((o) => `- [${o.full_name}](${config.baseUrl.replace(/\/+$/, '')}/${o.full_name}): ${o.description || 'The OpenVibe projects.'}`), '',
-            agentDocs.forAgents(config), '## Optional', '', `- [Full text (llms-full.txt)](${config.baseUrl.replace(/\/+$/, '')}/llms-full.txt): each official repository's README`, '',
+            ...official.map((o) => `- [${o.full_name}](${base}/${o.full_name}): ${o.description || 'The OpenVibe projects.'}`), '',
+            agentDocs.forAgents(config),
+            '## Command line', '',
+            'Public Git JSON and Markdown with curl and jq:', '',
+            '```sh',
+            `curl -fsS "${base}/openapi.json" | jq '.paths | keys | length'`,
+            `curl -fsS "${base}/api/v1/repos?limit=5" | jq '.repositories | length'`,
+            `curl -fsS "${base}/docs.md" | head -20`,
+            '```', '',
+            '## Optional', '', `- [Full text (llms-full.txt)](${base}/llms-full.txt): each official repository's README`, '',
         ];
         res.type('text/plain').send(lines.join('\n'));
     }));
