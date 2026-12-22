@@ -294,7 +294,7 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
                  -- Libraries' PRs unblock downstream repos, so give them priority within the ordinary PR tier.
                  -- A healthy repo's pin jobs must not jump that tier; a red-main pin can be the repair and joins it.
                  -- Default-branch jobs stay last and FIFO across repos.
-                 ORDER BY r.first_at ASC NULLS LAST,
+                 ORDER BY r.first_seq ASC NULLS LAST,
                           CASE
                               WHEN r.branch = COALESCE(g.default_branch, 'main') THEN 3
                               WHEN r.branch LIKE 'pin-bump/%' AND COALESCE((
@@ -304,7 +304,7 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
                               WHEN lower(g.name) IN ('openvibe.shared', 'openvibe.sdk', 'openvibe.contracts', 'openvibe.publishing') THEN 0
                               ELSE 1
                           END,
-                          r.created_at ASC
+                          r.created_at ASC, r.id ASC
                  LIMIT 1 FOR UPDATE OF r SKIP LOCKED
              )
              UPDATE git_ci_runs r SET state = 'running', started_at = now(), runner = ?, updated_at = now()
@@ -411,10 +411,13 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
     async function board({ limit = 60 } = {}) {
         const n = Math.max(1, Math.min(200, Number(limit) || 60));
         const cols = 'r.id, r.repo_id, r.sha, r.branch, r.pusher, r.source, r.state, r.description, r.exit_code, r.log_bytes, r.runner, r.started_at, r.finished_at, r.duration_ms, r.created_at, r.first_at, g.owner_username, g.name';
-        const live = await store.many(
+        // Read apart, so that a long queue never pushes a running run off the page.
+        const active = (state, order) => store.many(
             `SELECT ${cols} FROM git_ci_runs r JOIN git_repos g ON g.id = r.repo_id
-             WHERE r.state IN ('queued', 'running') AND g.visibility = 'public' ORDER BY r.first_at ASC NULLS LAST, r.created_at ASC LIMIT 200`, [],
+             WHERE r.state = ? AND g.visibility = 'public' ORDER BY ${order} LIMIT 200`, [state],
         );
+        const running = await active('running', 'r.started_at ASC, r.id ASC');
+        const queued = await active('queued', 'r.first_seq ASC NULLS LAST, r.created_at ASC, r.id ASC');
         const recent = await store.many(
             `SELECT ${cols} FROM git_ci_runs r JOIN git_repos g ON g.id = r.repo_id
              WHERE r.state NOT IN ('queued', 'running') AND g.visibility = 'public' ORDER BY COALESCE(r.finished_at, r.created_at) DESC LIMIT ?`, [n],
@@ -429,8 +432,8 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
         const times = passed.map((r) => Number(r.duration_ms)).filter((x) => Number.isFinite(x)).sort((a, b) => a - b);
         const installed = day.filter((r) => /\(install /.test(r.description || ''));
         return {
-            running: live.filter((r) => r.state === 'running').map(map),
-            queued: live.filter((r) => r.state === 'queued').map(map),
+            running: running.map(map),
+            queued: queued.map(map),
             recent: recent.map(map),
             day: {
                 runs: day.length,
@@ -466,7 +469,8 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
         if (typeof sha !== 'string' || !SHA_RE.test(sha)) throw fail(422, 'ci.sha_invalid', 'Supply the full commit SHA.');
         const args = [repo.id, id, ref, sha];
         const run = await store.maybe(
-            `UPDATE git_ci_runs SET first_at = COALESCE(first_at, clock_timestamp()), updated_at = now()
+            `UPDATE git_ci_runs SET first_at = CASE WHEN first_seq IS NULL THEN now() ELSE first_at END,
+                 first_seq = CASE WHEN first_seq IS NULL THEN nextval('git_ci_first_seq') ELSE first_seq END, updated_at = now()
              WHERE repo_id = ? AND id = ? AND branch = ? AND sha = ? AND state = 'queued' RETURNING *`, args,
         );
         return await queuedOnly(repo, run, args, 'Only a queued run can be moved.');

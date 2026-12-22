@@ -41,7 +41,8 @@ already finished returns `409`. The request leaves the commit's checks as they w
 ## Take a queued run next
 
 `POST /api/v1/ci/runs/<id>/first` accepts the same callers and the same body without a reason. The run is claimed before
-every other queued run, behind those moved to the front before it; asking again keeps its place. `first_at` says when.
+every other queued run, behind those moved to the front before it (`first_seq`, a sequence number, not the clock);
+asking again keeps its place. `first_at` says when.
 Approved pull requests use it: their verdict is what a merge waits for.
 
 ## What a run does
@@ -244,7 +245,7 @@ because there is no install cache on GitHub and no queue here.
 ## The service side
 
 - `migrations/0008_ci_runs.sql` — `git_ci_repos` (enabled, commands, image, limits) and `git_ci_runs` (state, log,
-  timings), with a partial unique index that keeps one live run per branch (`0013_ci_live_per_branch`). `first_at` marks a run moved to the front (`0015_ci_run_first`).
+  timings), with a partial unique index that keeps one live run per branch (`0013_ci_live_per_branch`). `first_seq` is the place of a run moved to the front (`0015_ci_run_first`).
 - `server/ci.js` — the member rule, enqueue and supersede, claim/heartbeat/log/finish, the reaper and the
   `forge/test` status on the forge.
 - `server/ci-auth.js` — the runner token's scrypt hash and the constant-time check.

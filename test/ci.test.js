@@ -277,6 +277,18 @@ const ok = (body, status = 200) => ({ ok: status >= 200 && status < 300, status,
         assert.ok(moved.json().run.first_at);
         assert.equal((await toFront(approvedMain, live2.full, { as: owner })).status, 200);
         assert.equal((await toFront(approvedPin, live.full)).json().run.first_at, moved.json().run.first_at);
+        // The clock says nothing about the order: here the first one moved reads as the later, then both as the same moment.
+        await t.store.execute("UPDATE git_ci_runs SET first_at = now() + interval '1 hour' WHERE id = ?", [approvedPin.id]);
+        assert.deepStrictEqual((await t.get('/api/v1/ci/board')).json().queued.slice(0, 2).map((r) => r.id), [approvedPin.id, approvedMain.id]);
+        await t.store.execute('UPDATE git_ci_runs SET first_at = now() WHERE id IN (?, ?)', [approvedPin.id, approvedMain.id]);
+        // A queue longer than the page leaves the running runs on it.
+        await t.store.execute(
+            `INSERT INTO git_ci_runs (id, repo_id, sha, branch, source, state, description, first_seq, first_at, created_at)
+             SELECT 'cir_long' || n, ?, ?, 'long-' || n, 'github', 'queued', 'x', 1000000 + n, now(), now() FROM generate_series(1, 210) n`, [lib.row.id, lib.head]);
+        await t.store.execute("UPDATE git_ci_runs SET state = 'running', started_at = now() WHERE id = 'cir_long210'");
+        const long = (await t.get('/api/v1/ci/board')).json();
+        assert.deepStrictEqual([long.running.map((r) => r.id), long.queued.length], [['cir_long210'], 200]);
+        await t.store.execute("DELETE FROM git_ci_runs WHERE id LIKE 'cir_long%'");
         assert.deepStrictEqual((await t.get('/api/v1/ci/board')).json().queued.slice(0, 3).map((r) => r.id), [approvedPin.id, approvedMain.id, early.id]);
         for (const expected of [approvedPin, approvedMain, early]) {
             const result = (await t.get('/api/v1/ci/runs/claim', { bearer: TOKEN, json: {} })).json();
