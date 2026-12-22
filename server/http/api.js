@@ -311,6 +311,31 @@ function createApi(ctx) {
         } catch (err) { return fail(req, res, err); }
     }));
 
+    // Queued runs only, by the repository's owner or the forge service: skip one, or take it next.
+    const queuedRun = (act) => h(async (req, res) => {
+        const runner = ciAuth.ok(req);
+        const caller = runner ? null : await callerFor(req);
+        if (!runner && !caller) return problem(req, res, 401, 'auth.required', 'Sign in to change a queued run.');
+        const body = req.body || {};
+        const match = typeof body.repo === 'string' && /^(?<owner>[a-z0-9_.-]{1,100})\/(?<name>[a-z0-9_.-]{1,100})$/i.exec(body.repo);
+        if (!match) return problem(req, res, 422, 'ci.repo_invalid', 'Supply the repository as owner/name.');
+        const { owner, name } = match.groups;
+        const row = await repos.getRow(owner.toLowerCase(), name.toLowerCase());
+        const actor = caller && caller.actor_type !== 'service' ? actingAs(caller) : null;
+        if (!row || (!runner && !repos.canView(row, actor))) {
+            return problem(req, res, 404, 'repo.not_found', 'No such repository.');
+        }
+        if (!runner && (!repos.isOwner(row, actor) || !caller.scopes.has('git.repo.write'))) {
+            return problem(req, res, 403, 'repo.forbidden', 'Only the owner or the forge service may change a queued run.');
+        }
+        res.set('Cache-Control', 'no-store');
+        try {
+            return res.json({ run: await act(row, req.params.id, body) });
+        } catch (err) { return fail(req, res, err); }
+    });
+    r.post('/ci/runs/:id/skip', queuedRun((row, id, body) => ci.skipQueued(row, id, body)));
+    r.post('/ci/runs/:id/first', queuedRun((row, id, body) => ci.moveFirst(row, id, body)));
+
     r.get('/repos/:owner/:name/ci', h(async (req, res) => {
         const found = await visible(req, req.params.owner, req.params.name);
         if (!found) return problem(req, res, 404, 'repo.not_found', 'No such repository.');

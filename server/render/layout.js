@@ -109,7 +109,10 @@ document.addEventListener('DOMContentLoaded', function () { try { if (window.Ope
 function send(res, status, o) {
     const personal = o.viewer && o.viewer.kind === 'user';
     if (!res.get('Cache-Control')) res.set('Cache-Control', personal ? cache.htmlHeaders({ private: true }) : (o.cache || cache.htmlHeaders({ public: true, maxAge: 60 })));
-    res.set('Vary', 'Cookie');
+    // Keep any Vary the route set (docs/HTML twin negotiation: Accept) while every page still varies on Cookie.
+    const vary = String(res.get('Vary') || '').split(',').map((v) => v.trim()).filter(Boolean);
+    if (!vary.some((v) => v.toLowerCase() === 'cookie')) vary.push('Cookie');
+    res.set('Vary', vary.join(', '));
     res.status(status).type('html').send(layout(o));
 }
 

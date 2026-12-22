@@ -85,7 +85,7 @@ function run({ row, run: r }) {
     const log = String(r.log || '');
     return `<div class="git-list-page"><header class="git-page-head"><p class="git-crumb"><a href="${b}">${esc(row.owner_username)}/${esc(row.name)}</a> · <a href="${b}/ci">CI</a></p>
 <h1>${esc(r.branch)} <code>${esc(String(r.sha).slice(0, 12))}</code></h1>
-<p>${state(r.state)} <span class="git-muted">${esc(r.description || '')}</span></p></header>
+<p>${state(r.state)} <span class="git-muted git-ci-description">${esc(r.description || '')}</span></p></header>
 ${repoTabs(row, 'ci')}
 <ul class="git-ci-facts">
   <li><span>Commit</span><a href="${b}/commit/${esc(r.sha)}"><code>${esc(r.sha)}</code></a></li>

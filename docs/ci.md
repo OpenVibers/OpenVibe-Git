@@ -30,6 +30,21 @@ superseding each other). A newer push to a branch supersedes that branch's queue
 The newer run then starts. The repository's `forge/test` status is pending from enqueue, and success, failure or
 error when the runner reports; a timed-out run is a failure.
 
+## Skip a queued run
+
+`POST /api/v1/ci/runs/<id>/skip` accepts the repository's owner or the forge service token. Send
+`{"repo":"openvibers/example","branch":"cx-example","sha":"<full commit SHA>","reason":"Review requested changes"}`.
+The run ID, repository, branch and commit must all match. The reason is visible on the run page.
+The forge records the run as `superseded` and removes it from the queue. A run claimed by a runner or
+already finished returns `409`. The request leaves the commit's checks as they were, and a new push has its own checks.
+
+## Take a queued run next
+
+`POST /api/v1/ci/runs/<id>/first` accepts the same callers and the same body without a reason. The run is claimed before
+every other queued run, behind those moved to the front before it (`first_seq`, a sequence number, not the clock);
+asking again keeps its place. `first_at` says when.
+Approved pull requests use it: their verdict is what a merge waits for.
+
 ## What a run does
 
 1. The runner claims one queued run from `POST /api/v1/ci/runs/claim` (its own token).
@@ -75,7 +90,7 @@ reason.
 | network | install: loopback only, with the proxy on a Unix socket (the sandbox has no route anywhere else). test: no network namespace route at all |
 | limits | `--cpus 4`, `--memory 6144m` (swap the same), `--pids-limit 2048`, 30 minutes wall clock (configurable 30 s–1 h). A run past it is killed and reported `timed_out`; a runner that disappears is reaped by the service a minute after its limit |
 | capabilities | all dropped, `no-new-privileges`, a new session; bubblewrap also disables nested user namespaces |
-| concurrency | one live run per branch (the forge's rule); `concurrency` is the most runs at once per runner (1 by default, at most 32); before each claim the runner checks the machine has room (`maxLoad`, `minFreeMb`: runner/admit.js). Pull request branches are claimed before default-branch checks, oldest first within each |
+| concurrency | one live run per branch (the forge's rule); `concurrency` is the most runs at once per runner (1 by default, at most 32); before each claim the runner checks the machine has room (`maxLoad`, `minFreeMb`: runner/admit.js). Runs moved to the front come first, then pull request branches before default-branch checks, oldest first within each |
 
 **What is not contained, and why.** A container is not a virtual machine: a kernel or runtime escape is still a
 host compromise, and the workstation is the busiest machine in the estate (it also runs the portal and agent jobs).
@@ -230,7 +245,7 @@ because there is no install cache on GitHub and no queue here.
 ## The service side
 
 - `migrations/0008_ci_runs.sql` — `git_ci_repos` (enabled, commands, image, limits) and `git_ci_runs` (state, log,
-  timings), with a partial unique index that keeps one live run per branch (`0013_ci_live_per_branch`).
+  timings), with a partial unique index that keeps one live run per branch (`0013_ci_live_per_branch`). `first_seq` is the place of a run moved to the front (`0015_ci_run_first`).
 - `server/ci.js` — the member rule, enqueue and supersede, claim/heartbeat/log/finish, the reaper and the
   `forge/test` status on the forge.
 - `server/ci-auth.js` — the runner token's scrypt hash and the constant-time check.
