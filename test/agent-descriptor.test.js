@@ -75,9 +75,128 @@ const { boot } = require('./helpers/boot');
         const reposAll = (await t.get('/api/v1/repos?limit=10')).json().repositories;
         assert.ok(reposAll.length >= 6 && reposAll.slice(0, 5).every((r, i) => r.full_name === repos[i].full_name), 'limit returns the first five of the default trending list');
 
-        const docsHtml = await t.get('/docs', { headers: { accept: 'text/html' } });
-        assert.equal(docsHtml.status, 200);
-        assert.match(docsHtml.headers.get('content-type') || '', /^text\/html/);
+        const docsReader = t.asUser('docs-reader');
+        const bothVary = (response, label) => {
+            const vary = String(response.headers.get('vary') || '').split(',').map((v) => v.trim().toLowerCase());
+            assert.ok(vary.includes('accept'), `${label}: Vary: Accept (${response.headers.get('vary')})`);
+            assert.ok(vary.includes('cookie'), `${label}: Vary: Cookie (${response.headers.get('vary')})`);
+        };
+        const checkDocs = (response, label, { markdown = false, named = false, signedIn = false, head = false } = {}) => {
+            assert.equal(response.status, 200, label + ': status');
+            bothVary(response, label + ': Vary');
+            const type = response.headers.get('content-type') || '';
+            const cache = response.headers.get('cache-control') || '';
+            if (markdown) {
+                assert.match(type, /^text\/markdown/, label + ': Markdown type');
+                assert.match(cache, named ? /public, max-age=300/ : /private, max-age=300/, label + ': Markdown Cache-Control');
+                if (head) assert.equal(response.text, '', label + ': HEAD has no body');
+                else assert.match(response.text, /^# OpenVibe Git API/);
+            } else {
+                assert.match(type, /^text\/html/, label + ': HTML type');
+                assert.match(cache, /no-store/, label + ': HTML Cache-Control');
+                if (head) assert.equal(response.text, '', label + ': HEAD has no body');
+                else assert.match(response.text, /<h1[^>]*>OpenVibe Git API<\/h1>/);
+            }
+            const etag = response.headers.get('etag');
+            assert.ok(etag, label + ': ETag');
+            return etag;
+        };
+        const conditional = async (path, opts, etag, label) => {
+            // Node's fetch adds Cache-Control: no-cache to conditional requests, which makes Express ignore If-None-Match;
+            // send an empty field so the server evaluates the validator as a real revalidating client does.
+            const response = await t.get(path, { ...opts, headers: { ...(opts.headers || {}), 'if-none-match': etag, 'cache-control': '' } });
+            assert.equal(response.status, 304, label + ': 304');
+            assert.equal(response.text, '', label + ': 304 has no body');
+            bothVary(response, label + ': 304 Vary');
+            assert.ok(response.headers.get('cache-control'), label + ': 304 keeps Cache-Control');
+            return response;
+        };
+
+        // HTML docs: guest and signed-in GET/HEAD stay HTML, retain Accept and Cookie, and stay no-store.
+        const htmlCases = [
+            ['guest Accept HTML GET', null, { headers: { accept: 'text/html' } }],
+            ['guest Accept HTML HEAD', null, { method: 'HEAD', headers: { accept: 'text/html' } }],
+            ['guest default docs GET', null, {}],
+            ['signed-in Accept HTML GET', docsReader, { headers: { accept: 'text/html' } }],
+            ['signed-in Accept HTML HEAD', docsReader, { method: 'HEAD', headers: { accept: 'text/html' } }],
+            ['signed-in default docs GET', docsReader, {}],
+        ];
+        for (const [label, as, opts] of htmlCases) {
+            const o = { ...(as ? { as } : {}), ...opts };
+            const r = await t.get('/docs', o);
+            const etag = checkDocs(r, label, { signedIn: !!as, head: o.method === 'HEAD' });
+            await conditional('/docs', o, etag, label + ' conditional');
+        }
+
+        // Negotiated Markdown by Accept and by query, guest and signed-in GET/HEAD, all with both Vary fields.
+        const markdownCases = [
+            ['guest Accept markdown GET', '/docs', null, { headers: { accept: 'text/markdown' } }],
+            ['guest Accept markdown HEAD', '/docs', null, { method: 'HEAD', headers: { accept: 'text/markdown' } }],
+            ['signed-in Accept markdown GET', '/docs', docsReader, { headers: { accept: 'text/markdown' } }],
+            ['signed-in Accept markdown HEAD', '/docs', docsReader, { method: 'HEAD', headers: { accept: 'text/markdown' } }],
+            ['guest query markdown GET', '/docs?format=markdown', null, {}],
+            ['guest query markdown HEAD', '/docs?format=markdown', null, { method: 'HEAD' }],
+            ['signed-in query markdown GET', '/docs?format=markdown', docsReader, {}],
+            ['signed-in query markdown HEAD', '/docs?format=markdown', docsReader, { method: 'HEAD' }],
+        ];
+        for (const [label, path, as, opts] of markdownCases) {
+            const o = { ...(as ? { as } : {}), ...opts };
+            const r = await t.get(path, o);
+            const etag = checkDocs(r, label, { markdown: true, head: o.method === 'HEAD' });
+            await conditional(path, o, etag, label + ' conditional');
+        }
+
+        // Named /docs.md stays public for guests and signed-in readers, GET and HEAD, including 304.
+        for (const [who, as] of [['guest', null], ['signed-in', docsReader]]) for (const method of ['GET', 'HEAD']) {
+            const o = { ...(as ? { as } : {}), ...(method === 'HEAD' ? { method } : {}) };
+            const label = `${who} named .md ${method}`;
+            const r = await t.get('/docs.md', o);
+            const etag = checkDocs(r, label, { markdown: true, named: true, head: method === 'HEAD' });
+            await conditional('/docs.md', o, etag, label + ' conditional');
+        }
+
+        // Both warm orders (HTML then Markdown, Markdown then HTML) for guests and signed-in readers, and
+        // cross-representation validators: neither body's ETag may answer 304 for the other representation.
+        for (const [who, as] of [['guest', null], ['signed-in', docsReader]]) {
+            const base = as ? { as } : {};
+            const htmlOpts = { ...base, headers: { accept: 'text/html' } };
+            const acceptMd = { ...base, headers: { accept: 'text/markdown' } };
+            const queryMd = { ...base };
+            for (const order of ['HTML then Markdown', 'Markdown then HTML']) {
+                let html, markdown;
+                if (order === 'HTML then Markdown') {
+                    html = await t.get('/docs', htmlOpts);
+                    markdown = await t.get('/docs', acceptMd);
+                } else {
+                    markdown = await t.get('/docs', acceptMd);
+                    html = await t.get('/docs', htmlOpts);
+                }
+                const htmlEtag = checkDocs(html, `${who} ${order} HTML`, { signedIn: !!as });
+                const mdEtag = checkDocs(markdown, `${who} ${order} Markdown`, { markdown: true });
+                assert.notEqual(htmlEtag, mdEtag, `${who} ${order}: HTML and Markdown have different validators`);
+                for (const [kind, path, opts, etag] of [
+                    ['Accept Markdown with HTML validator', '/docs', acceptMd, htmlEtag],
+                    ['query Markdown with HTML validator', '/docs?format=markdown', queryMd, htmlEtag],
+                    ['HTML with Markdown validator', '/docs', htmlOpts, mdEtag],
+                ]) {
+                    const crossed = await t.get(path, { ...opts, headers: { ...(opts.headers || {}), 'if-none-match': etag } });
+                    assert.equal(crossed.status, 200, `${who} ${order}: ${kind} is not 304`);
+                    bothVary(crossed, `${who} ${order}: ${kind}`);
+                    if (kind.includes('HTML with')) assert.match(crossed.text, /<h1[^>]*>OpenVibe Git API<\/h1>/);
+                    else assert.match(crossed.text, /^# OpenVibe Git API/);
+                }
+                for (const [label, path, opts, etag] of [
+                    ['HTML', '/docs', htmlOpts, htmlEtag],
+                    ['Accept Markdown', '/docs', acceptMd, mdEtag],
+                    ['query Markdown', '/docs?format=markdown', queryMd, markdown.headers.get('etag')],
+                ]) {
+                    for (const method of ['GET', 'HEAD']) {
+                        await conditional(path, { ...opts, ...(method === 'HEAD' ? { method } : {}) }, etag, `${who} ${order} ${label} ${method}`);
+                    }
+                }
+            }
+        }
+
         const docsMd = await t.get('/docs.md');
         assert.equal(docsMd.status, 200);
         assert.match(docsMd.headers.get('content-type') || '', /^text\/markdown/);
