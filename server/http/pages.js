@@ -105,7 +105,7 @@ function createPageRoutes(ctx) {
         const agent = agentDocs.descriptor(config);
         const canonical = new URL(agent.docs, agent.home).href;
         const links = agentLayer.linkHeaderTags(canonical, new URL('/llms.txt', agent.home).href);
-        res.set('Link', links.header).vary('Accept');
+        res.set('Link', links.header).vary('Accept').vary('Cookie');
         if (req.path.endsWith('.md') || req.query.format === 'markdown' || req.accepts(['html', 'text/markdown']) === 'text/markdown') {
             res.append('Link', '<' + canonical + '>; rel="canonical"');
             res.set('Cache-Control', req.path.endsWith('.md') ? 'public, max-age=300' : 'private, max-age=300');
