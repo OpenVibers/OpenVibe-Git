@@ -89,4 +89,21 @@
         if (sheet.contains(event.target)) return;
         sheet.removeAttribute('open');
     });
+
+    // Fit strips start with no controls at a narrow width; Shared ov-scroll only rechecks on scroll/resize,
+    // so watch the strip's content too and keep both end controls in step without a user scroll.
+    document.querySelectorAll('[data-ov-scroll="strip"]').forEach((el) => {
+        const sync = () => {
+            const max = el.scrollWidth - el.clientWidth;
+            const x = Math.abs(el.scrollLeft);
+            const atStart = x <= 2, atEnd = x >= max - 2;
+            el.classList.toggle('ovs-can-prev', max > 2 && !atStart);
+            el.classList.toggle('ovs-can-next', max > 2 && !atEnd);
+        };
+        if (window.MutationObserver) new MutationObserver(sync).observe(el, { childList: true, subtree: true, characterData: true });
+        if (window.ResizeObserver) new ResizeObserver(sync).observe(el);
+        el.addEventListener('scroll', sync, { passive: true });
+        window.addEventListener('resize', sync);
+        sync();
+    });
 })();
