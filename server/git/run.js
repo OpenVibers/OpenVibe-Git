@@ -101,6 +101,11 @@ function runGit(args, { cwd, input, env, maxBuffer = 32 * 1024 * 1024, timeoutMs
             if (code !== 0 && !allowFailure) return finish(reject, new GitError(args, code, stderr));
             finish(resolve, { stdout, stderr, code });
         });
+        child.stdin.on('error', (err) => {
+            // git may exit before reading its input (an early refusal or usage error); the pipe closes
+            // under the write and Node emits EPIPE. Ignore the broken pipe: close reports the real result.
+            if (err.code !== 'EPIPE' && err.code !== 'ECONNRESET') finish(reject, err);
+        });
         if (input != null) child.stdin.end(input);
         else child.stdin.end();
     });
