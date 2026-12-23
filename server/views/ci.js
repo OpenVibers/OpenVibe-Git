@@ -80,6 +80,31 @@ ${recent.length ? `<ul class="git-ci-list">${recentRows}</ul>` : kit.empty({ ico
 <p class="git-muted git-small">How it works: <a href="/openvibers/openvibe-git/src/branch/main/docs/ci.md">docs/ci.md</a>. The JSON is <code>/api/v1/ci/board</code>.</p></div>`;
 }
 
+const fact = (label, value) => `<li><span>${esc(label)}</span>${value}</li>`;
+
+/** Where the run ran (runner/environment.js). Missing, off, failed and "not installed" each say so in words. */
+function ranOn(env) {
+    if (!env) return '<p class="git-muted">Not recorded: the runner did not report where this run ran.</p>';
+    const asked = env.probe === 'ok';
+    const tool = (value) => {
+        if (!asked) return env.probe === 'failed' ? 'Could not be read' : 'Not asked';
+        if (!value) return 'Unknown';
+        return value === 'none' ? 'Not installed' : esc(value);
+    };
+    const system = asked ? [env.os, env.arch, env.kernel && `kernel ${env.kernel}`].filter(Boolean).map(esc).join(' · ') || 'Unknown' : tool(null);
+    const node = asked && env.node && env.node !== 'none' ? [env.node, env.npm && env.npm !== 'none' && `npm ${env.npm}`, env.pnpm && env.pnpm !== 'none' && `pnpm ${env.pnpm}`].filter(Boolean).map(esc).join(' · ') : tool(env.node);
+    const locks = (env.lockfiles || []).map((f) => fact(f.path, f.sha256 ? `<code>${esc(f.sha256)}</code>` : 'Not read (a link or too large)')).join('');
+    return `<ul class="git-ci-facts">
+  ${fact('System', system)}
+  ${fact('Node', node)}
+  ${fact('ffmpeg', tool(env.ffmpeg))}
+  ${fact('Chrome', tool(env.chrome))}
+  ${fact('Sandbox', [env.engine, env.image].filter(Boolean).map(esc).join(' · ') || 'Unknown')}
+  ${locks || fact('Lockfiles', 'None in the checkout')}
+</ul>
+${asked ? '' : `<p class="git-muted git-small">${env.probe === 'failed' ? 'The runner could not ask the sandbox what it is.' : 'The sandbox was not asked what it is.'} Compare this run with GitHub or production only after checking the system.</p>`}`;
+}
+
 function run({ row, run: r }) {
     const b = base(row);
     const log = String(r.log || '');
@@ -95,6 +120,8 @@ ${repoTabs(row, 'ci')}
   <li><span>Duration</span>${esc(duration(r.duration_ms))}</li>
   <li><span>Exit code</span>${r.exit_code == null ? '—' : esc(r.exit_code)}</li>
 </ul>
+<section class="git-card" aria-labelledby="git-ci-env-h"><h2 id="git-ci-env-h">Where it ran</h2>
+${r.state === 'queued' || r.state === 'running' ? '<p class="git-muted">Known when the run ends.</p>' : ranOn(r.environment)}</section>
 <section class="git-card" aria-labelledby="git-ci-log-h"><h2 id="git-ci-log-h">Log</h2>
 ${log ? `<pre class="git-cmd git-ci-log" aria-live="polite">${esc(log)}</pre>` : '<p class="git-muted">No output was kept.</p>'}
 ${r.state === 'running' ? '<p class="git-muted git-small">This run is still writing its log; reload to see more.</p>' : ''}</section></div>`;

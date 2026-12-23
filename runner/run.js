@@ -16,6 +16,7 @@ const { reportGithubStatus } = require('./github-status');
 const { createDepsCache, cacheKey, survey, installed, autoCommands, lockfilesIn } = require('./deps-cache');
 const { createTestCache } = require('./test-cache');
 const security = require('./security');
+const environment = require('./environment');
 
 
 
@@ -206,9 +207,13 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
         let state = null;
         let description = '';
         let exitCode = null;
+        // Where it ran (runner/environment.js): sent with the verdict, shown on the run's page.
+        let ranOn = null;
         try {
             say(`[git-ci-runner] ${run.id} ${job.repo.full_name} ${run.branch} ${run.sha.slice(0, 12)}`);
             await cloneAt({ dir: runDir, cloneUrl: job.repo.clone_url, sha: run.sha, branch: run.branch, log: (line) => onData(`${line}\n`) });
+            // The lockfiles as cloned, before an install could rewrite one.
+            ranOn = { engine: engine.kind, image: job.image || null, lockfiles: environment.lockfileHashes(runDir, lockfilesIn(runDir)), probe: 'off' };
 
             // `auto` (a repository registered without commands): the checkout says how it installs and tests.
             const commands = { install: job.command.install, test: job.command.test };
@@ -223,6 +228,30 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
                     if (commands.test === 'auto') commands.test = auto.test;
                     onData(`install: ${commands.install}\ntest: ${commands.test}\n`);
                 }
+            }
+
+            // The sandbox, asked from inside before anything is installed (off unless probeEnvironment is on).
+            if (!state && cfg.probeEnvironment) {
+                let out = '';
+                const left = deadline - clock();
+                if (left < 5000) Object.assign(ranOn, { probe: 'failed' });
+                else {
+                    const box = sandbox('probe', environment.PROBE_SCRIPT, null);
+                    const kill = () => box.kill();
+                    activeKills.add(kill);
+                    currentKill = kill;
+                    const res = await runProcess({
+                        command: box.command, args: box.args, env: sandboxEnv, timeoutMs: Math.min(left, 60_000),
+                        onData: (data) => { if (out.length < 16_384) out += String(data); },
+                        onKill: () => { box.kill(); },
+                    });
+                    activeKills.delete(kill);
+                    currentKill = null;
+                    Object.assign(ranOn, res.code === 0 && !res.timedOut ? environment.parseProbe(out) : { probe: 'failed' });
+                }
+                if (superseded) state = 'superseded';
+                else if (ranOn.probe === 'ok') onData(`runs on: ${[ranOn.os, ranOn.arch, ranOn.node && `node ${ranOn.node}`, ranOn.ffmpeg && `ffmpeg ${ranOn.ffmpeg}`].filter(Boolean).join(', ')}\n`);
+                else onData('runs on: the sandbox could not be asked; not recorded\n');
             }
 
             // GitHub's security workflow, here (runner/security.js): what they find fails the run, after the tests ran.
@@ -336,7 +365,7 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
         if (state !== 'superseded') {
             let finished = null;
             try {
-                const out = await api.finish(run.id, { state, description, exit_code: exitCode, duration_ms: duration });
+                const out = await api.finish(run.id, { state, description, exit_code: exitCode, duration_ms: duration, ...(ranOn ? { environment: ranOn } : {}) });
                 finished = out && out.run ? out.run : null;
             } catch (err) {
                 say(`[git-ci-runner] ${run.id} verdict not sent (${state}): ${err.message}`);
