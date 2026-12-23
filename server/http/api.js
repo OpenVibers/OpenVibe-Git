@@ -141,6 +141,12 @@ function createApi(ctx) {
         return res.json(await repos.star(found.row, actingAs(caller).subject, false));
     }));
 
+    // The licence, REUSE and contribution files at the root of every public official repository (server/licensing.js).
+    r.get('/official/licensing', h(async (_req, res) => {
+        const out = await ctx.licensing.report();   // a failed listing is a 500, never an empty report
+        res.set('Cache-Control', 'public, max-age=300').json(out);
+    }));
+
     // ── Browsing ────────────────────────────────────────────
     const refOf = (req, row) => String(req.query.ref || row.default_branch || 'main');
 
