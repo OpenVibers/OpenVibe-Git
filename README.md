@@ -132,5 +132,5 @@ the Link's own `/api/v1/link/clone-requests/:id`, `/api/v1/link/machines/:id/{he
 <!-- versions:start -->
 - openvibe-contracts: v0.494.0
 - openvibe-sdk: v0.243.0
-- openvibe-shared: v4.511.0
+- openvibe-shared: v4.514.0
 <!-- versions:end -->
