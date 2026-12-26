@@ -80,6 +80,7 @@ function createApp(opts = {}) {
         ctx.archive = createArchive({ config, git });
         ctx.checksIntake = opts.checksIntake || createChecksIntake({ store: s, checks: ctx.checks, config, git, github, log });
         ctx.relay = createLinkRelay(ctx);
+        ctx.licensing = opts.licensing || require('./licensing').createLicensing({ repos, git, log });
 
         ctx.reviews = createReviews(ctx, opts.reviewServices || createReviewServices(config, fetchImpl));
 

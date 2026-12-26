@@ -52,6 +52,12 @@ is a row in the database, so a deploy does not reset the interval. The first che
 job ticks hourly, in the background: `/api/ready` never waits on it, and a failed run waits for the next due time.
 An empty `GIT_OFFICIAL_ORG` turns the job off, and so does drill mode.
 
+`GET /api/v1/official/licensing` checks the mirrors as they are now: for each public official repository, the
+licence files (`LICENSE`, `LICENCE`, `COPYING`, `UNLICENSE`, with an extension or an upper-case suffix), the REUSE
+markers (`REUSE.toml`, `.reuse/`, `LICENSES/`) and `CONTRIBUTING` at the root of its default branch, with the totals and
+the repositories without a licence or a contribution guide. A repository that has no commit on its default branch here
+or could not be read is listed under `not_checked`, never counted as missing a file. The answer is kept five minutes.
+
 ## Tarballs, pins and checks
 
 Every ref answers a gzip tarball: `GET /<owner>/<name>/archive/<ref>.tar.gz` (a branch may hold slashes) and
