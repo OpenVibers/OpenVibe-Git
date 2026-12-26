@@ -179,6 +179,15 @@ repositories) to `ov-node-01` (8 cores, 15 GB):
   the default branch, after a merge (`testPg: "main"`), so a pull request's verdict is not twice as slow; `all` runs it
   everywhere once there are more machines. Services that do not start are reported, not counted.
 
+- **Where it ran** (`runner/environment.js`, 2026-12-23): every verdict carries the sandbox engine, the image and the
+  sha256 of each lockfile as cloned (before the install can rewrite one). With `"probeEnvironment": true` (off by
+  default; one short extra sandbox per run, no network, before the install) the sandbox also says its OS, kernel, CPU,
+  Node, npm, pnpm, ffmpeg and Chrome. The run's page shows it under "Where it ran" and its JSON as `environment`. The
+  node is production's twin (Ubuntu 26.04, ffmpeg 8) and GitHub's runner is not (24.04, ffmpeg 6): compare a forge red
+  with GitHub's green only after reading this. A tool that is missing says "Not installed"; a probe that failed says
+  "Could not be read"; a run from before this, or from an older runner, says "Not recorded". A run answered from the
+  same files shows the evidence of the run that tested them.
+
 Each run's description says where the time went: `Forge runner passed in 2m 10s (install 3s from the cache, tests
 2m 4s)`.
 
