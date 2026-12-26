@@ -57,14 +57,49 @@ function createLinkRelay(ctx) {
 
     const isExpired = (row) => Date.parse(row.expires_at) <= now();
 
-    /** End a request past its two minutes: the row says expired and the clone's read token is revoked. */
-    async function expire(row) {
-        await store.execute("UPDATE git_clone_requests SET state = 'expired', updated_at = now() WHERE id = ? AND state IN ('queued', 'waiting', 'pending', 'approved')", [row.id]);
-        const secret = cloneURLs.get(row.id);
-        cloneURLs.delete(row.id);
+    const revokeCloneURL = async (id) => {
+        const secret = cloneURLs.get(id);
+        cloneURLs.delete(id);
         if (secret) await store.execute('UPDATE git_tokens SET revoked_at = now() WHERE id = ? AND revoked_at IS NULL', [secret.token_id]).catch(() => {});
+    };
+
+    /**
+     * End a request past its two minutes: the row says expired and the clone's read token is revoked. When Link moved
+     * it on in the meantime (a clone already running), the row is left as Link wrote it and so is the token.
+     */
+    async function expire(row) {
+        const changed = await store.execute("UPDATE git_clone_requests SET state = 'expired', updated_at = now() WHERE id = ? AND state = ?", [row.id, row.state]);
+        if (!changed) {
+            const current = await store.maybe('SELECT * FROM git_clone_requests WHERE id = ?', [row.id]);
+            if (current && current.state !== 'expired') return Object.assign(row, current);
+        }
+        await revokeCloneURL(row.id);
         row.state = 'expired';
         return row;
+    }
+
+    /**
+     * Write one step Link reported, from the state it was read in. Two reports can be in flight at once (a slow
+     * "cloning 97%" behind "done", or "approved" and "refused" from two windows): only the first moves the row; the
+     * other changes nothing and is answered with what the request now is. Ending it revokes the clone's read token.
+     */
+    async function advance(row, state, body, { doneProgress = false } = {}) {
+        const withProgress = state === 'cloning' || (doneProgress && state === 'done');
+        const progress = withProgress && body.progress && Number.isFinite(Number(body.progress.percent))
+            ? { percent: Math.max(0, Math.min(100, Math.round(Number(body.progress.percent)))), line: String(body.progress.line || '').slice(0, 200) }
+            : null;
+        const path = state === 'done' ? String(body.path || '').slice(0, 4096) : null;
+        const reason = (state === 'refused' || state === 'failed') ? String(body.reason || '').slice(0, 300) : null;
+        const changed = await store.execute(
+            `UPDATE git_clone_requests SET state = ?, progress = COALESCE(?, progress), path = COALESCE(?, path), reason = COALESCE(?, reason), updated_at = now() WHERE id = ? AND state = ?`,
+            [state, progress ? JSON.stringify(progress) : null, path, reason, row.id, row.state],
+        );
+        if (!changed) {
+            const current = await store.maybe('SELECT * FROM git_clone_requests WHERE id = ?', [row.id]);
+            return cloneDoc(current || row);
+        }
+        if (TERMINAL.has(state)) await revokeCloneURL(row.id);
+        return cloneDoc({ ...row, state, progress: progress || row.progress, path: path || row.path, reason: reason || row.reason });
     }
 
     async function loadForLink(id, token) {
@@ -159,8 +194,7 @@ function createLinkRelay(ctx) {
         if (!row || row.machine_id !== machineId) return null;
         if (TERMINAL.has(row.state)) return cloneDoc(row);
         if (UNSTARTED.has(row.state) && isExpired(row)) {
-            await expire(row);
-            return cloneDoc({ ...row, state: 'expired' });
+            return cloneDoc(await expire(row));
         }
         const state = String(body.state || '');
         const from = {
@@ -170,21 +204,7 @@ function createLinkRelay(ctx) {
             cloning: ['cloning', 'done', 'failed', 'refused'],
         }[row.state] || [];
         if (!from.includes(state)) return cloneDoc(row);
-        const progress = (state === 'cloning' || state === 'done') && body.progress && Number.isFinite(Number(body.progress.percent))
-            ? { percent: Math.max(0, Math.min(100, Math.round(Number(body.progress.percent)))), line: String(body.progress.line || '').slice(0, 200) }
-            : null;
-        const path = state === 'done' ? String(body.path || '').slice(0, 4096) : null;
-        const reason = (state === 'refused' || state === 'failed') ? String(body.reason || '').slice(0, 300) : null;
-        await store.execute(
-            `UPDATE git_clone_requests SET state = ?, progress = COALESCE(?, progress), path = COALESCE(?, path), reason = COALESCE(?, reason), updated_at = now() WHERE id = ?`,
-            [state, progress ? JSON.stringify(progress) : null, path, reason, id],
-        );
-        if (TERMINAL.has(state)) {
-            const secret = cloneURLs.get(id);
-            cloneURLs.delete(id);
-            if (secret) await store.execute('UPDATE git_tokens SET revoked_at = now() WHERE id = ? AND revoked_at IS NULL', [secret.token_id]).catch(() => {});
-        }
-        return cloneDoc({ ...row, state, progress: progress || row.progress, path: path || row.path, reason: reason || row.reason });
+        return await advance(row, state, body, { doneProgress: true });
     }
 
     async function getForPage({ id, subject }) {
@@ -214,21 +234,7 @@ function createLinkRelay(ctx) {
         const allowed = (row.state === 'pending' && (state === 'approved' || state === 'refused'))
             || ((row.state === 'approved' || row.state === 'cloning') && (state === 'cloning' || state === 'done' || state === 'failed' || state === 'refused'));
         if (!allowed) return cloneDoc(row);
-        const progress = state === 'cloning' && body.progress && Number.isFinite(Number(body.progress.percent))
-            ? { percent: Math.max(0, Math.min(100, Math.round(Number(body.progress.percent)))), line: String(body.progress.line || '').slice(0, 200) }
-            : null;
-        const path = state === 'done' ? String(body.path || '').slice(0, 4096) : null;
-        const reason = (state === 'refused' || state === 'failed') ? String(body.reason || '').slice(0, 300) : null;
-        await store.execute(
-            `UPDATE git_clone_requests SET state = ?, progress = COALESCE(?, progress), path = COALESCE(?, path), reason = COALESCE(?, reason), updated_at = now() WHERE id = ?`,
-            [state, progress ? JSON.stringify(progress) : null, path, reason, id],
-        );
-        if (TERMINAL.has(state)) {
-            const secret = cloneURLs.get(id);
-            cloneURLs.delete(id);
-            if (secret) await store.execute('UPDATE git_tokens SET revoked_at = now() WHERE id = ? AND revoked_at IS NULL', [secret.token_id]).catch(() => {});
-        }
-        return cloneDoc({ ...row, state, progress: progress || row.progress, path: path || row.path, reason: reason || row.reason });
+        return await advance(row, state, body);
     }
 
     // ── A published machine ─────────────────────────────────
