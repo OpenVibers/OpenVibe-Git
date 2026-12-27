@@ -17,7 +17,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { runGit, runText, configEnv, spawnGit } = require('./run');
-const { validRef, validPath, checkRefWithGit } = require('./refs');
+const { validOwner, validName, validRef, validPath, checkRefWithGit } = require('./refs');
 const { createCatFilePool } = require('./cat-file');
 const { REPOS_DIR, HOOKS_DIR, TMP_DIR } = require('../paths');
 
@@ -208,6 +208,18 @@ async function readTree(owner, name, ref, dirPath = '', { withLastCommit = true,
         for (const e of shown) e.last_commit = last.get(e.name) || null;
     }
     return { ref, path: dirPath, commit: sha, entries: shown, truncated: entries.length > shown.length };
+}
+
+/** The existing browse object's type, without reading its contents. Used only after the page's visibility check. */
+async function browseType(owner, name, ref, filePath = '') {
+    if (!validOwner(owner) || !validName(name) || !validRef(ref) || !validPath(filePath)) return null;
+    const sha = await resolveCommit(owner, name, ref);
+    if (!sha) return null;
+    if (!filePath) return 'tree';
+    try {
+        const type = (await runText(['cat-file', '-t', '--', `${sha}:${filePath}`], { cwd: repoDir(owner, name), maxBuffer: 1024 })).trim();
+        return type === 'tree' || type === 'blob' ? type : null;
+    } catch { return null; }
 }
 
 /** A file's bytes through the repository's cat-file process; null when it is not a blob at that ref. */
@@ -556,7 +568,7 @@ async function removeRepo(owner, name) {
 
 module.exports = {
     repoDir, ensureDataDirs, repoExists, repoBytes, initRepo, setRepoConfig, setRemote, resolveCommit, resolveTree, defaultRef,
-    readTree, readBlob, rawBlob, blobBytes, history, commitDetail, branches, tags, contributors, commitsPerWeek, languages, commitFiles,
+    readTree, readBlob, rawBlob, blobBytes, browseType, history, commitDetail, branches, tags, contributors, commitsPerWeek, languages, commitFiles,
     writeInitialCommit, cloneMirror, cloneLocal, fetchMirror, pushMirror, removeRepo, parseLsTree, catFiles,
     remoteRefs, localRefs, mirrorChanged,
 };
