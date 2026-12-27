@@ -28,6 +28,7 @@ const { viewerOf } = require('./identity');
 const { esc } = require('../render/html');
 const { renderMarkdown } = require('../render/markdown');
 const { validRef, validPath } = require('../git/refs');
+const { browseCorrection, browseLocation } = require('./browse-address');
 const { serveArchive } = require('../archive');
 
 function createPageRoutes(ctx) {
@@ -347,37 +348,64 @@ function createPageRoutes(ctx) {
         return page(req, res, machineViews.cloneToMachinePage({ row, request }), { title: `Clone ${row.owner_username}/${row.name} to your computer`, index: false });
     }));
 
+    // These are page redirects only, after rowFor has admitted the repository. Do not cache a correction across
+    // a change of visibility or ref. API, raw bytes and machine routes keep their existing doors.
+    const missingBrowse = (req, res) => page(req, res, views.notFound(), { status: 404, title: 'Not found' });
+    const redirectBrowse = (req, res, row, at) => res.set('Cache-Control', 'no-store').redirect(301, browseLocation(row, at, req.query.plain === '1'));
+    const correctedBrowse = (req, res, row, original, door, at) => at && (at.ref !== original.ref || at.path !== original.path || at.type !== door)
+        ? redirectBrowse(req, res, row, at) : missingBrowse(req, res);
+    const browseQuery = (req, row) => {
+        const ref = req.query.ref == null || req.query.ref === '' ? row.default_branch || 'main' : req.query.ref;
+        const path = req.query.path == null ? '' : req.query.path;
+        return validRef(ref) && validPath(path) ? { ref, path } : null;
+    };
+
     r.get('/:owner/:name/tree', h(async (req, res) => {
         const row = await rowFor(req, res);
         if (!row) return undefined;
-        const ref = String(req.query.ref || row.default_branch || 'main');
-        const pathAt = String(req.query.path || '');
-        if (!validRef(ref) || !validPath(pathAt)) return page(req, res, views.message({ title: 'Not a ref or path', text: 'That ref or path is not something this server reads.', link: { href: `/${row.owner_username}/${row.name}`, label: 'Back to the repository' } }), { status: 422 });
-        // The view, the tree and the repository's context together (they were read one after another).
-        const [, tree, context] = await Promise.all([
+        const at = browseQuery(req, row);
+        if (!at) return page(req, res, views.message({ title: 'Not a ref or path', text: 'That ref or path is not something this server reads.', link: { href: `/${row.owner_username}/${row.name}`, label: 'Back to the repository' } }), { status: 422 });
+        const { ref, path: pathAt } = at;
+        const tree = await git.readTree(row.owner_username, row.name, ref, pathAt);
+        if (!tree) {
+            const corrected = await browseCorrection(git, row, at);
+            return correctedBrowse(req, res, row, at, 'tree', corrected);
+        }
+        const [, context] = await Promise.all([
             insights.recordView(row, { address: req.ip || '', userAgent: String(req.get('user-agent') || ''), subject: signedIn(req) ? viewer(req).subject : null }),
-            git.readTree(row.owner_username, row.name, ref, pathAt),
             repoContext(req, row),
         ]);
-        if (!tree) return page(req, res, views.notFound(), { status: 404, title: 'Not found' });
         return page(req, res, views.treePage({ row, viewer: viewer(req), tree, ...context }), meta(req, row, { title: `${pathAt || row.name} at ${ref}` }));
     }));
 
     r.get('/:owner/:name/blob', h(async (req, res) => {
         const row = await rowFor(req, res);
         if (!row) return undefined;
-        const ref = String(req.query.ref || row.default_branch || 'main');
-        const pathAt = String(req.query.path || '');
-        if (!validRef(ref) || !validPath(pathAt) || !pathAt) return page(req, res, views.notFound(), { status: 404, title: 'Not found' });
-        await insights.recordView(row, { address: req.ip || '', userAgent: String(req.get('user-agent') || ''), subject: signedIn(req) ? viewer(req).subject : null });
-        let blob = await git.readBlob(row.owner_username, row.name, ref, pathAt, { maxBytes: config.data.maxFileBytes });
-        if (!blob) {
+        const at = browseQuery(req, row);
+        if (!at) return missingBrowse(req, res);
+        const { ref, path: pathAt } = at;
+        let blob = pathAt ? await git.readBlob(row.owner_username, row.name, ref, pathAt, { maxBytes: config.data.maxFileBytes }) : null;
+        if (!blob && pathAt) {
             const whole = await git.blobBytes(row.owner_username, row.name, ref, pathAt, { maxBytes: config.data.maxFileBytes });
-            if (!whole) return page(req, res, views.notFound(), { status: 404, title: 'Not found' });
-            blob = { size: whole.size, binary: true, truncated: whole.truncated, text: null };
+            if (whole) blob = { size: whole.size, binary: true, truncated: whole.truncated, text: null };
         }
+        if (!blob) {
+            const corrected = await browseCorrection(git, row, at);
+            return correctedBrowse(req, res, row, at, 'blob', corrected);
+        }
+        await insights.recordView(row, { address: req.ip || '', userAgent: String(req.get('user-agent') || ''), subject: signedIn(req) ? viewer(req).subject : null });
         const crumbs = pathAt.split('/').map((seg, i, all) => ({ name: seg, path: all.slice(0, i + 1).join('/') }));
         return page(req, res, views.filePage({ row, ref, path: pathAt, blob, crumbs, plain: req.query.plain === '1' }), meta(req, row, { title: `${pathAt} at ${ref}` }));
+    }));
+
+    // Legacy native-looking slash addresses: the named ref may itself contain slashes. Resolve only a
+    // confirmed object in this public repository, then send it to the unambiguous query form.
+    r.get('/:owner/:name/:door(blob|tree)/*', h(async (req, res) => {
+        const row = await rowFor(req, res);
+        if (!row) return undefined;
+        if (req.query.ref != null || req.query.path != null) return missingBrowse(req, res);
+        const corrected = await browseCorrection(git, row, { slash: req.params[0] });
+        return corrected ? redirectBrowse(req, res, row, corrected) : missingBrowse(req, res);
     }));
 
     r.get('/:owner/:name/raw', h(async (req, res) => {
