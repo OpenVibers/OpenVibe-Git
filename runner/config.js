@@ -14,6 +14,7 @@
  *     "minFreeMb": 4096,                        // ...or while less memory than this would be left after one more run,
  *                                               //    counting the memory available now and our runs at their limits
  *     "reserveMb": 6144,                        // what one more run is counted at until its own limit is known
+ *     "lastLook": true,                       // a red suite's failed files once more, alone (runner/last-look.js)
  *     "testTimeoutScale": 1,                    // OV_TEST_TIMEOUT_SCALE in the test phase (1-10; the node: 2)
  *     "testSerialParallel": 0,                  // OV_SERIAL_PARALLEL: Chrome test files at once (0 = unset, 1-8; 12-18)
  *     "testParallel": 0,                        // OV_TEST_PARALLEL: test files at once per run (0 = the repo decides, 1-32)
@@ -106,6 +107,7 @@ function loadConfig(env = process.env) {
         // GitHub's security workflow, in the run (runner/security.js): the secret scan and the dependency audit.
         secretScan: raw.secretScan !== false,
         // The suite on PostgreSQL too (a repository's test:pg): 'off' (default), 'main' (after a merge) or 'all'.
+        lastLook: raw.lastLook !== false,
         testPg: ['off', 'main', 'all'].includes(raw.testPg) ? raw.testPg : 'off',
         audit: raw.audit !== false,
         // Host folders shown read-only in both phases (runner/sandbox.js safeRoBinds): the node shows /opt/google (Chrome).

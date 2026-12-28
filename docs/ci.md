@@ -172,6 +172,11 @@ repositories) to `ov-node-01` (8 cores, 15 GB):
   `high`, or `none`). Findings fail the run after the tests have run, and the description names them. gitleaks is
   the version and checksum security.yml pins, installed at /usr/local/bin by `node-setup.sh`.
 
+- **The last look** (`lastLook`, on unless `false`; 2026-12-28): when a suite is red, the files that failed run once more,
+  one at a time and with twice the time (`runner/last-look.js`; `npm test` must be `node test/run.js`, at most 40 files,
+  at most 25 minutes of the run's own limit). All pass: the run is green and its description says `passed only on their
+  own: …`. One fails again: red, and the description names it. Machines that share their cores among runs were red five
+  times out of six before, for waits that ran out.
 - **The suite on PostgreSQL too** (`testPg`, 2026-11-19): a repository's `test:pg` runs after its tests pass, with
   PostgreSQL 18, PgBouncer and Valkey started inside the sandbox by its own `openvibe-sdk/scripts/test-services.sh`
   from the host's packages (no Docker; each sandbox has its own loopback, so runs side by side do not share ports).
