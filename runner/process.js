@@ -7,7 +7,7 @@
  */
 const { spawn } = require('node:child_process');
 
-function runProcess({ command, args = [], env = {}, cwd = null, timeoutMs = 1800_000, onData = () => {}, onKill = null, log = console }) {
+function runProcess({ command, args = [], env = {}, cwd = null, timeoutMs = 1800_000, onData = () => {}, onKill = null, onStart = null, log = console }) {
     const started = Date.now();
     return new Promise((resolve) => {
         let child;
@@ -23,6 +23,8 @@ function runProcess({ command, args = [], env = {}, cwd = null, timeoutMs = 1800
             resolve({ code: null, signal: null, timedOut: false, durationMs: 0, error: String(err.message) });
             return;
         }
+        // The child's pid, for a caller that watches it (runner/memory.js reads its scope's cgroup).
+        if (onStart && child.pid) { try { onStart(child.pid); } catch (err) { log.warn('[git-ci-runner] onStart:', err.message); } }
         let settled = false;
         let timedOut = false;
         let tail = '';

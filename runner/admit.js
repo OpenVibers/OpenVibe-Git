@@ -9,8 +9,12 @@
  * runs queued. Now `concurrency` is only the most a runner will take, and each worker asks before it claims:
  *   - the one-minute load, plus `cpusPerRun` for each run started in the last minute (the average has not seen them
  *     yet), is under `maxLoad` (default: two per CPU), and
- *   - the memory the kernel says is available stays above `minFreeMb` after `reserveMb` for this run and for each run
- *     started in the last minute (their memory is not in use yet).
+ *   - after one more run, `minFreeMb` is left, counting the memory two ways (one rule, 12-28):
+ *       now: the memory the kernel says is available, less `reserveMb` for this run and for each run started in the
+ *         last minute (their memory is not in use yet), and
+ *       at the limits: the machine's memory, less the memory limits of the runs this runner has, less `reserveMb` for
+ *         this run and each claim in flight. A run grows for twenty minutes; counted only by what it used at the
+ *         start, three 6 GB runs on a machine with room for two ran into each other later.
  * A machine with nothing of ours running or starting always takes one, so a node busy with other work still makes
  * progress. The dot's review of #232 (12-18): without counting claims in flight, 32 workers saw "nothing running" at
  * once and all claimed; `starting` is reserved before the claim, so only one passes that shortcut.
@@ -26,10 +30,19 @@ function memAvailableMb(read = () => fs.readFileSync('/proc/meminfo', 'utf8')) {
     return Math.floor(os.freemem() / 1048576);
 }
 
+function memTotalMb(read = () => fs.readFileSync('/proc/meminfo', 'utf8')) {
+    try {
+        const m = /^MemTotal:\s+(\d+)\s+kB/m.exec(read());
+        if (m) return Math.floor(Number(m[1]) / 1024);
+    } catch { /* not Linux: fall through */ }
+    return Math.floor(os.totalmem() / 1048576);
+}
+
 /**
- * @param {{ active: number, starting?: number, recent?: number, maxLoad: number, minFreeMb: number, reserveMb?: number, cpusPerRun?: number }} want
- *   active: runs going; starting: claims in flight; recent: runs started in the last minute (active ones included)
- * @param {{ load?: number, freeMb?: number }} [now] measured values (tests pass them; the runner measures)
+ * @param {{ active: number, starting?: number, recent?: number, activeMb?: number, maxLoad: number, minFreeMb: number, reserveMb?: number, cpusPerRun?: number }} want
+ *   active: runs going; starting: claims in flight; recent: runs started in the last minute (active ones included);
+ *   activeMb: the sum of the memory limits of the runs going (unset: not counted)
+ * @param {{ load?: number, freeMb?: number, totalMb?: number }} [now] measured values (tests pass them; the runner measures)
  * @returns {{ ok: boolean, why: string }}
  */
 /**
@@ -65,7 +78,14 @@ function room(want, now = {}) {
     if (load >= want.maxLoad) return { ok: false, why: `load ${load.toFixed(1)} (with ${ramping} starting) ≥ ${want.maxLoad}${unknown}` };
     const need = want.minFreeMb + (want.reserveMb || 0) * (1 + ramping);
     if (freeMb < need) return { ok: false, why: `${freeMb} MB free < ${need} MB${unknown}` };
+    if (want.activeMb != null) {
+        const totalMb = now.totalMb != null ? now.totalMb : memTotalMb();
+        const limits = want.activeMb + (want.reserveMb || 0) * (1 + (want.starting || 0));
+        if (limits + want.minFreeMb > totalMb) {
+            return { ok: false, why: `run limits ${want.activeMb} MB + ${limits - want.activeMb} MB starting + ${want.minFreeMb} MB free > ${totalMb} MB${unknown}` };
+        }
+    }
     return { ok: true, why: `load ${load.toFixed(1)}, ${freeMb} MB free${unknown}` };
 }
 
-module.exports = { room, memAvailableMb, cgroupPressure };
+module.exports = { room, memAvailableMb, memTotalMb, cgroupPressure };
