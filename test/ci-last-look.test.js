@@ -38,6 +38,7 @@ assert.ok(!/[;&|`$<>]/.test(planOf(`✗ x.test.js;rm\n${RED}`, npm).why || ''), 
 assert.deepStrictEqual(stillRed('✓ b-chrome.test.js  1ms\n✓ sub/d.test.js  1ms', plan.files), []);
 assert.deepStrictEqual(stillRed('✓ b-chrome.test.js  1ms\n✗ sub/d.test.js  1ms', plan.files), ['sub/d.test.js']);
 assert.deepStrictEqual(stillRed('✓ b-chrome.test.js  1ms', plan.files), ['sub/d.test.js'], 'not run = not passed');
+assert.deepStrictEqual(stillRed('✓ b-chrome.test.js  1ms\n○ sub/d.test.js  1ms  SKIPPED — no Chrome', plan.files), ['sub/d.test.js'], 'skipped = not passed');
 assert.strictEqual(few(['a.test.js', 'b.test.js', 'c.test.js'], 2), 'a, b and 1 more');
 
 (async () => {

@@ -12,7 +12,7 @@
  *     test        the run's test command: only `npm test` is known well enough to be asked for single files
  *     testScript  package.json's scripts.test: `node test/run.js`, with whatever follows it (it runs after the files)
  *     scale       OV_TEST_TIMEOUT_SCALE of the first round; the last look gets twice that (at most 10)
- *   stillRed(output, files) → the files of the plan that did not pass now
+ *   stillRed(output, files) → the files of the plan that did not pass now (a file that is skipped the second time did not pass)
  *
  * Nothing runs again when the suite did not reach its summary (it was killed), when more than MOST files failed (that is
  * the change, not the machine), or when the count in the summary and the names above it disagree.
@@ -20,7 +20,7 @@
 const MOST = 40;
 const MAX_MS = 25 * 60_000;
 const FAILED = /^✗ +([A-Za-z0-9_][A-Za-z0-9_./-]*\.test\.[cm]?js)(?=\s|$)/gm;
-const PASSED = /^[✓○] +([A-Za-z0-9_][A-Za-z0-9_./-]*\.test\.[cm]?js)(?=\s|$)/gm;
+const PASSED = /^✓ +([A-Za-z0-9_][A-Za-z0-9_./-]*\.test\.[cm]?js)(?=\s|$)/gm;
 const SUMMARY = /^(\d+)\/(\d+) test files passed(?:, (\d+) skipped)?/gm;
 const RUN = /^(node test\/run\.js(?: [^&|;<>`$()\n]*)?)((?:&&|;).*)?$/s;
 
