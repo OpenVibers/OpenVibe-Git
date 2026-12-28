@@ -16,6 +16,7 @@ const { reportGithubStatus } = require('./github-status');
 const { createDepsCache, cacheKey, survey, installed, autoCommands, lockfilesIn } = require('./deps-cache');
 const { createTestCache } = require('./test-cache');
 const security = require('./security');
+const lastLook = require('./last-look');
 const { watchScope, memoryWords, endWords } = require('./memory');
 
 
@@ -88,6 +89,21 @@ function testEnvFor(cfg, repoConf = {}) {
         // openvibe-shared test-runner: how many test files one run starts at once on a machine shared among runs (12-18)
         ...(parallel >= 1 ? { OV_TEST_PARALLEL: String(parallel) } : {}),
     };
+}
+
+const sizeOf = (file) => { try { return fs.statSync(file).size; } catch { return 0; } };
+/** What a log holds from a place on: at most its last 32 MB. */
+function textFrom(file, from) {
+    let fd = null;
+    try {
+        fd = fs.openSync(file, 'r');
+        const end = fs.fstatSync(fd).size, start = Math.max(from, end - 32 * 1024 * 1024);
+        const buf = Buffer.alloc(Math.max(0, end - start));
+        return buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, start));
+    } catch { return ''; } finally { if (fd !== null) fs.closeSync(fd); }
+}
+function testScriptOf(runDir) {
+    try { return String(JSON.parse(fs.readFileSync(path.join(runDir, 'package.json'), 'utf8')).scripts.test || ''); } catch { return ''; }
 }
 
 /** Whether this run runs test:pg: the repository has the script, and testPg is 'all', or 'main' on its default branch. */
@@ -196,8 +212,8 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
             return { command: wrapped.command, args: wrapped.args, kill: () => scopeCleanup(wrapped.killUnit), unit: wrapped.killUnit };
         };
 
-        const phase = async (label, script, proxySock) => {
-            const left = deadline - clock();
+        const phase = async (label, script, proxySock, maxMs = Infinity) => {
+            const left = Math.min(deadline - clock(), maxMs);
             if (left < 5000) return { timedOut: true, code: null, skipped: true };
             const box = sandbox(label, script, proxySock);
             say(`[git-ci-runner] ${run.id} ${label}`);
@@ -320,7 +336,26 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
             }
             if (!state) {
                 const t1 = clock();
+                const from = sizeOf(localLog);
                 const test = await phase('test', installScript(commands.test, { proxy: false }), null);
+                // Red: what failed once more, alone (runner/last-look.js). Green then, with the names said.
+                let alone = '';
+                if (cfg.lastLook && !superseded && !stopping && !test.timedOut && test.code) {
+                    const plan = lastLook.planOf(textFrom(localLog, from), { test: commands.test, testScript: testScriptOf(runDir), scale: cfg.testTimeoutScale });
+                    if (plan.why) onData(`\nlast look: not taken, ${plan.why}\n`);
+                    else {
+                        onData(`\nlast look: ${plan.files.length} failed file${plan.files.length === 1 ? '' : 's'} once more, one at a time\n`);
+                        const at = sizeOf(localLog);
+                        const again = await phase('test-alone', installScript(plan.script, { proxy: false }), null, lastLook.MAX_MS);
+                        const red = lastLook.stillRed(textFrom(localLog, at), plan.files);
+                        if (!superseded && again.code === 0 && !again.timedOut && !red.length) {
+                            test.code = 0;
+                            alone = `; passed only on their own: ${lastLook.few(plan.files)}`;
+                        } else if (!superseded) {
+                            alone = red.length ? `; red on their own too: ${lastLook.few(red)}` : '; every failed file passed on its own, what follows them did not';
+                        }
+                    }
+                }
                 const testMs = clock() - t1;
                 // The suite again on PostgreSQL + PgBouncer + Valkey (the repository's test:pg), started inside the sandbox
                 // by its own openvibe-sdk test-services.sh from the host's packages: what PGlite cannot show (a pooled
@@ -337,7 +372,7 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
                     else problems.push(`test:pg failed (exit ${pg.code})`);
                 }
                 const memNote = runMem ? `; memory ${memoryWords(runMem, limits.memory_mb)}` : '';
-                const timing = `install ${words(installMs)}${fromCache ? ' from the cache' : ''}, tests ${words(testMs)}${pgNote}${memNote}`;
+                const timing = `install ${words(installMs)}${fromCache ? ' from the cache' : ''}, tests ${words(testMs)}${pgNote}${memNote}${alone}`;
                 if (superseded) state = 'superseded';
                 else if (test.timedOut) { state = 'timed_out'; description = `Forge runner stopped: time limit (${words(totalMs)})${memNote}`; }
                 else if (test.code === 0 && !problems.length) { state = 'success'; description = `Forge runner passed in ${words(clock() - started)} (${timing})`; }
