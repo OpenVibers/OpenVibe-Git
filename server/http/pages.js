@@ -71,30 +71,37 @@ function createPageRoutes(ctx) {
 
     async function repoContext(req, row) {
         const me = viewer(req);
-        const [starred, watching, parent, machines] = await Promise.all([
+        const [starred, watching, parent, machines, card] = await Promise.all([
             repos.isStarred(row, me && me.subject),
             repos.isWatching(row, me && me.subject),
             row.fork_of ? repos.byId(row.fork_of) : Promise.resolve(null),
             me && me.subject ? relay.listMachines({ subject: me.subject }) : Promise.resolve(null),
+            // Never holds the page: the kept card, refreshed behind it (server/github.js).
+            row.github_full_name ? github.card(row.github_full_name, { branch: row.default_branch }).catch(() => null) : null,
         ]);
         const start = { starred, watching, forkOf: parent ? `${parent.owner_username}/${parent.name}` : null, isOwner: repos.isOwner(row, me) };
-        const card = row.github_full_name ? await github.card(row.github_full_name, { branch: row.default_branch }) : null;
         // Plan §AD.10 step 2: where the owner publishes this repository on OpenVibe.Space (their side panel only).
         const website = start.isOwner && ctx.spacePublish ? await ctx.spacePublish.get(row).catch(() => null) : null;
         return { ...start, card, languages: row.languages, machines, website, websiteOn: Boolean(ctx.spacePublish && ctx.spacePublish.enabled) };
     }
 
-    async function readReadme(row, ref) {
+    // A README's HTML by the file's own object id and name: the same bytes always read the same.
+    const readmes = new Map();
+    async function readReadme(row, ref, tree = null) {
         try {
-            const tree = await git.readTree(row.owner_username, row.name, ref, '', { withLastCommit: false });
+            tree = tree || await git.readTree(row.owner_username, row.name, ref, '', { withLastCommit: false });
             const entry = tree && tree.entries.find((e) => e.type === 'blob' && /^readme(\.md|\.markdown|\.txt)?$/i.test(e.name));
             if (!entry) return null;
-            let blob = await git.readBlob(row.owner_username, row.name, ref, entry.name, { maxBytes: config.data.maxFileBytes });
+            const key = `${entry.sha}\0${entry.name}`;
+            if (readmes.has(key)) return readmes.get(key);
+            let blob = await git.readBlob(row.owner_username, row.name, tree.commit || ref, entry.name, { maxBytes: config.data.maxFileBytes });
             if (!blob || blob.binary) return null;
             const html = /\.(md|markdown)$/i.test(entry.name)
                 ? renderMarkdown(blob.text || '')
                 : `<pre>${esc(blob.text || '')}</pre>`;
-            return { path: entry.name, html };
+            if (readmes.size >= 200) readmes.delete(readmes.keys().next().value);
+            readmes.set(key, { path: entry.name, html });
+            return readmes.get(key);
         } catch { return null; }
     }
 
@@ -306,7 +313,7 @@ function createPageRoutes(ctx) {
         await insights.recordView(row, { address: req.ip || '', userAgent: String(req.get('user-agent') || ''), subject: signedIn(req) ? viewer(req).subject : null });
         const ref = row.default_branch || 'main';
         const [tree, context] = await Promise.all([git.readTree(row.owner_username, row.name, ref, '').catch(() => null), repoContext(req, row)]);
-        const readme = tree ? await readReadme(row, ref) : null;
+        const readme = tree ? await readReadme(row, ref, tree) : null;
         const cloneRequest = req.query.clone && signedIn(req)
             ? await relay.getForPage({ id: String(req.query.clone), subject: viewer(req).subject })
             : null;

@@ -20,7 +20,8 @@ npm run test:pg        # the same through PostgreSQL + PgBouncer
 ```
 
 Production reads `/etc/openvibe/git.env`; see `.env.example`. `DATABASE_URL` serves, `DATABASE_DIRECT_URL` migrates, and
-`GIT_DATA_DIR` holds the bare repositories (`DATA_DIR/repos/<owner>/<name>.git`).
+`GIT_DATA_DIR` holds the bare repositories (`DATA_DIR/repos/<owner>/<name>.git`) and, under `DATA_DIR/cache/`, each
+repository's worked-out folder answers (last commit per entry, by commit): safe to delete, they are worked out again.
 
 ## Official mirrors
 
