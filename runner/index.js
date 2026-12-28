@@ -56,6 +56,7 @@ async function main(env = process.env) {
     let lastEmpty = 0;
     // How many runs this process has going; each worker asks runner/admit.js before it claims another (12-18).
     let active = 0;
+    let activeMb = 0;          // the sum of the memory limits of the runs going (admit.js counts them at their limits)
     let starting = 0;          // claims in flight: reserved before the claim, so two workers never both see "nothing running"
     const starts = [];         // when this process's recent runs started (the load and memory have not caught up yet)
     let lastFull = 0;
@@ -91,7 +92,7 @@ async function main(env = process.env) {
             if (slot > cfg.concurrency) { await wait(cfg.pollMs * 2); continue; }
             try {
                 while (starts.length && Date.now() - starts[0] > 60_000) starts.shift();
-                const space = room({ active, starting, recent: starts.length, maxLoad: cfg.maxLoad, minFreeMb: cfg.minFreeMb, reserveMb: cfg.reserveMb, cpusPerRun: cfg.cpusPerRun,
+                const space = room({ active, starting, recent: starts.length, activeMb, maxLoad: cfg.maxLoad, minFreeMb: cfg.minFreeMb, reserveMb: cfg.reserveMb, cpusPerRun: cfg.cpusPerRun,
                     guardCgroup: cfg.guardCgroup, maxGuardPressure: cfg.maxGuardPressure });
                 if (!space.ok) {
                     if (Date.now() - lastFull > 60_000) {
@@ -113,10 +114,12 @@ async function main(env = process.env) {
                     continue;
                 }
                 lastEmpty = Date.now();
+                const limitMb = Number(job.limits && job.limits.memory_mb) || cfg.reserveMb;
                 active += 1;
+                activeMb += limitMb;
                 starts.push(Date.now());
                 let out;
-                try { out = await runner.runJob(job); } finally { active -= 1; }
+                try { out = await runner.runJob(job); } finally { active -= 1; activeMb -= limitMb; }
                 process.stdout.write(`[git-ci-runner] ${name} ${job.run.id} ${out.state} in ${Math.round(out.duration / 1000)}s\n`);
             } catch (err) {
                 process.stdout.write(`[git-ci-runner] ${name} loop: ${err.message}\n`);

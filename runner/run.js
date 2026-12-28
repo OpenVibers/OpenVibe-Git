@@ -16,6 +16,7 @@ const { reportGithubStatus } = require('./github-status');
 const { createDepsCache, cacheKey, survey, installed, autoCommands, lockfilesIn } = require('./deps-cache');
 const { createTestCache } = require('./test-cache');
 const security = require('./security');
+const { watchScope, memoryWords, endWords } = require('./memory');
 
 
 
@@ -73,6 +74,22 @@ async function cloneAt({ dir, cloneUrl, sha, branch, log, attempts = 24, waitMs 
     throw new Error(`the pushed commit never reached the mirror: ${last ? last.message : sha}`);
 }
 
+/**
+ * The test phase's environment from the runner's settings, read per job (12-18: the configuration reloads live). A
+ * repository's own `serial_parallel` / `test_parallel` (git-ci.json `repos.<name>`, 1 or more) wins over the runner's.
+ */
+function testEnvFor(cfg, repoConf = {}) {
+    const serial = repoConf.serial_parallel >= 1 ? repoConf.serial_parallel : cfg.testSerialParallel;
+    const parallel = repoConf.test_parallel >= 1 ? repoConf.test_parallel : cfg.testParallel;
+    return {
+        ...(cfg.testTimeoutScale > 1 ? { OV_TEST_TIMEOUT_SCALE: String(cfg.testTimeoutScale) } : {}),
+        // openvibe-shared test-runner: how many of the serial (headless-Chrome) files run at once; unset = one at a time.
+        ...(serial >= 1 ? { OV_SERIAL_PARALLEL: String(serial) } : {}),
+        // openvibe-shared test-runner: how many test files one run starts at once on a machine shared among runs (12-18)
+        ...(parallel >= 1 ? { OV_TEST_PARALLEL: String(parallel) } : {}),
+    };
+}
+
 /** Whether this run runs test:pg: the repository has the script, and testPg is 'all', or 'main' on its default branch. */
 function wantsTestPg(runDir, run, job, mode) {
     if (!mode || mode === 'off') return false;
@@ -103,14 +120,6 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
     say(`[git-ci-runner] sandbox: ${engine.why}; ${Object.keys(cfg.repos).length} repositories configured`);
     const deps = cfg.depsCache ? createDepsCache({ root: cfg.depsCache, maxMb: cfg.depsCacheMb, log: say }) : null;
     if (cfg.sharedCache) for (const sub of ['npm', 'pnpm-store']) fs.mkdirSync(path.join(cfg.sharedCache, sub), { recursive: true, mode: 0o700 });
-    // Read per job (12-18): the configuration reloads live, and a value read once at start never changed after a reload.
-    const testEnvBase = () => ({
-        ...(cfg.testTimeoutScale > 1 ? { OV_TEST_TIMEOUT_SCALE: String(cfg.testTimeoutScale) } : {}),
-        // openvibe-shared test-runner: how many of the serial (headless-Chrome) files run at once; unset = one at a time.
-        ...(cfg.testSerialParallel >= 1 ? { OV_SERIAL_PARALLEL: String(cfg.testSerialParallel) } : {}),
-        // openvibe-shared test-runner: how many test files one run starts at once on a machine shared among runs (12-18)
-        ...(cfg.testParallel >= 1 ? { OV_TEST_PARALLEL: String(cfg.testParallel) } : {}),
-    });
     const tests = cfg.testCache ? createTestCache({ root: cfg.testCache, log: say }) : null;
     // Every phase running now, across the runs this runner holds at once: stop() ends them all.
     const activeKills = new Set();
@@ -120,7 +129,8 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
         // The test-result cache (12-18): the default branch records (a full run), a branch reads and adds to its own.
         const onMain = !job.run || !job.repo || job.run.branch === (job.repo.default_branch || 'main');
         const testCache = tests ? tests.dirFor(job.repo && job.repo.full_name, onMain ? null : job.run.branch) : null;
-        const testEnv = { ...testEnvBase(), ...(testCache && onMain ? { OV_TEST_CACHE: 'record' } : {}) };
+        const repoConf = cfg.repos[String((job.repo && job.repo.full_name) || '').toLowerCase()] || {};
+        const testEnv = { ...testEnvFor(cfg, repoConf), ...(testCache && onMain ? { OV_TEST_CACHE: 'record' } : {}) };
         const started = clock();
         const run = job.run;
         const runDir = path.join(cfg.workRoot, `run-${run.id}`);
@@ -141,6 +151,8 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
         let currentKill = null;
         let superseded = false;
         let proxy = null;
+        // The memory limit's work across this run's phases (bwrap scopes; runner/memory.js): processes it ended, the peak.
+        let runMem = null;
 
         const appendLocal = (text) => {
             try { fs.appendFileSync(localLog, text); } catch { /* disk */ }
@@ -181,7 +193,7 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
                 };
             }
             const wrapped = bwrapScope({ name, limits, args: bwrapArgs({ workspace: runDir, limits, proxySock, sharedCache: cfg.sharedCache || null, testEnv, testCache, roBinds: cfg.roBinds, script: command }).args });
-            return { command: wrapped.command, args: wrapped.args, kill: () => scopeCleanup(wrapped.killUnit) };
+            return { command: wrapped.command, args: wrapped.args, kill: () => scopeCleanup(wrapped.killUnit), unit: wrapped.killUnit };
         };
 
         const phase = async (label, script, proxySock) => {
@@ -192,13 +204,21 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
             const kill = () => box.kill();
             activeKills.add(kill);
             currentKill = kill;
+            let watch = null;
             const res = await runProcess({
                 command: box.command, args: box.args, env: sandboxEnv, timeoutMs: left,
                 onData,
                 onKill: () => { box.kill(); },
+                onStart: (pid) => { if (box.unit) watch = watchScope({ pid, unit: box.unit }); },
             });
             activeKills.delete(kill);
             currentKill = null;
+            res.mem = watch ? watch.stop() : null;
+            if (res.mem) {
+                runMem = runMem || { oomKills: 0, peakBytes: 0 };
+                runMem.oomKills += res.mem.oomKills;
+                runMem.peakBytes = Math.max(runMem.peakBytes, res.mem.peakBytes);
+            }
             await flush(true);
             return res;
         };
@@ -265,9 +285,11 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
                     await proxy.close().catch(() => {});
                     proxy = null;
                     if (superseded) { state = 'superseded'; } else if (install.timedOut) {
-                        state = 'timed_out'; description = `Timed out installing dependencies after ${words(totalMs)}`;
+                        state = 'timed_out'; description = `Dependency install stopped: time limit (${words(totalMs)})`;
                     } else if (install.code !== 0) {
-                        state = 'failure'; exitCode = install.code; description = `Dependency install failed (exit ${install.code})`;
+                        state = 'failure'; exitCode = install.code;
+                        const mem = install.mem ? `; memory ${memoryWords(install.mem, limits.memory_mb)}` : '';
+                        description = `Dependency install failed (${endWords(install, install.mem, limits.memory_mb)}${mem})`;
                     } else if (key) {
                         // Kept before any test runs, so no test can change what a later run gets.
                         const kept = await deps.save(key, runDir, installed(before, survey(runDir)));
@@ -275,7 +297,6 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
                     }
                 }
             }
-            const repoConf = cfg.repos[String(job.repo.full_name || '').toLowerCase()] || {};
             const auditLevel = repoConf.audit_fail_level || 'critical';
             if (!state && cfg.audit && auditLevel !== 'none') {
                 const locks = lockfilesIn(runDir);
@@ -315,12 +336,13 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
                     else if (pg.code === 97) onData('test:pg: the local PostgreSQL, PgBouncer and Valkey did not start on this runner; not counted\n');
                     else problems.push(`test:pg failed (exit ${pg.code})`);
                 }
-                const timing = `install ${words(installMs)}${fromCache ? ' from the cache' : ''}, tests ${words(testMs)}${pgNote}`;
+                const memNote = runMem ? `; memory ${memoryWords(runMem, limits.memory_mb)}` : '';
+                const timing = `install ${words(installMs)}${fromCache ? ' from the cache' : ''}, tests ${words(testMs)}${pgNote}${memNote}`;
                 if (superseded) state = 'superseded';
-                else if (test.timedOut) { state = 'timed_out'; description = `Timed out after ${words(totalMs)}`; }
+                else if (test.timedOut) { state = 'timed_out'; description = `Forge runner stopped: time limit (${words(totalMs)})${memNote}`; }
                 else if (test.code === 0 && !problems.length) { state = 'success'; description = `Forge runner passed in ${words(clock() - started)} (${timing})`; }
                 else if (test.code === 0) { state = 'failure'; exitCode = 1; description = `Forge runner failed: ${problems.join('; ')} (tests passed; ${timing})`; }
-                else { state = 'failure'; exitCode = test.code; description = `Forge runner failed (exit ${test.code}) in ${words(clock() - started)} (${timing})${problems.length ? `; also ${problems.join('; ')}` : ''}`; }
+                else { state = 'failure'; exitCode = test.code; description = `Forge runner failed (${endWords(test, test.mem, limits.memory_mb)}) in ${words(clock() - started)} (${timing})${problems.length ? `; also ${problems.join('; ')}` : ''}`; }
             }
         } catch (err) {
             if (superseded) state = 'superseded';
@@ -328,6 +350,7 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
         } finally {
             clearInterval(heartbeat);
             if (proxy) await proxy.close().catch(() => {});
+            if (runMem) onData(`\nmemory: ${memoryWords(runMem, limits.memory_mb)}\n`);
             await flush(true);
         }
 
@@ -359,4 +382,4 @@ function createRunner({ cfg, api, log = console, clock = Date.now }) {
     return { engine, runJob, stop };
 }
 
-module.exports = { createRunner, cloneAt, RELAY, wantsTestPg, TEST_PG_SCRIPT };
+module.exports = { createRunner, cloneAt, RELAY, wantsTestPg, testEnvFor, TEST_PG_SCRIPT };

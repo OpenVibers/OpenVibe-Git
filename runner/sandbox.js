@@ -215,13 +215,17 @@ function bwrapArgs({ workspace, limits, proxySock = null, sharedCache = null, te
     return { args, nodeInside };
 }
 
-/** Maybe wrap a bwrap command in a transient user scope for memory, CPU and process caps. */
+/**
+ * Wrap a bwrap command in a transient user scope for memory, CPU and process caps. OOMPolicy=continue (12-28): a
+ * process over MemoryMax is killed alone, its test fails and the repository's runner retries that file; the default
+ * (stop) ended the whole scope, so one Chrome over the limit threw away a 20-minute run with "exit null".
+ */
 function bwrapScope({ name, limits, args }) {
     return {
         command: 'systemd-run',
         args: [
             '--user', '--scope', '--quiet', '--collect', '--unit', `ov-ci-${name}`,
-            '-p', `MemoryMax=${limits.memory_mb}M`, '-p', 'MemorySwapMax=0',
+            '-p', `MemoryMax=${limits.memory_mb}M`, '-p', 'MemorySwapMax=0', '-p', 'OOMPolicy=continue',
             '-p', `CPUQuota=${Math.round(limits.cpus * 100)}%`, '-p', 'TasksMax=2048',
             '--', 'bwrap', ...args,
         ],
