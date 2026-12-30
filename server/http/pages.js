@@ -28,6 +28,7 @@ const { viewerOf } = require('./identity');
 const { esc } = require('../render/html');
 const { renderMarkdown } = require('../render/markdown');
 const { validRef, validPath } = require('../git/refs');
+const { browseCorrection, browseLocation } = require('./browse-address');
 const { serveArchive } = require('../archive');
 
 function createPageRoutes(ctx) {
@@ -70,30 +71,37 @@ function createPageRoutes(ctx) {
 
     async function repoContext(req, row) {
         const me = viewer(req);
-        const [starred, watching, parent, machines] = await Promise.all([
+        const [starred, watching, parent, machines, card] = await Promise.all([
             repos.isStarred(row, me && me.subject),
             repos.isWatching(row, me && me.subject),
             row.fork_of ? repos.byId(row.fork_of) : Promise.resolve(null),
             me && me.subject ? relay.listMachines({ subject: me.subject }) : Promise.resolve(null),
+            // Never holds the page: the kept card, refreshed behind it (server/github.js).
+            row.github_full_name ? github.card(row.github_full_name, { branch: row.default_branch }).catch(() => null) : null,
         ]);
         const start = { starred, watching, forkOf: parent ? `${parent.owner_username}/${parent.name}` : null, isOwner: repos.isOwner(row, me) };
-        const card = row.github_full_name ? await github.card(row.github_full_name, { branch: row.default_branch }) : null;
         // Plan §AD.10 step 2: where the owner publishes this repository on OpenVibe.Space (their side panel only).
         const website = start.isOwner && ctx.spacePublish ? await ctx.spacePublish.get(row).catch(() => null) : null;
         return { ...start, card, languages: row.languages, machines, website, websiteOn: Boolean(ctx.spacePublish && ctx.spacePublish.enabled) };
     }
 
-    async function readReadme(row, ref) {
+    // A README's HTML by the file's own object id and name: the same bytes always read the same.
+    const readmes = new Map();
+    async function readReadme(row, ref, tree = null) {
         try {
-            const tree = await git.readTree(row.owner_username, row.name, ref, '', { withLastCommit: false });
+            tree = tree || await git.readTree(row.owner_username, row.name, ref, '', { withLastCommit: false });
             const entry = tree && tree.entries.find((e) => e.type === 'blob' && /^readme(\.md|\.markdown|\.txt)?$/i.test(e.name));
             if (!entry) return null;
-            let blob = await git.readBlob(row.owner_username, row.name, ref, entry.name, { maxBytes: config.data.maxFileBytes });
+            const key = `${entry.sha}\0${entry.name}`;
+            if (readmes.has(key)) return readmes.get(key);
+            let blob = await git.readBlob(row.owner_username, row.name, tree.commit || ref, entry.name, { maxBytes: config.data.maxFileBytes });
             if (!blob || blob.binary) return null;
             const html = /\.(md|markdown)$/i.test(entry.name)
                 ? renderMarkdown(blob.text || '')
                 : `<pre>${esc(blob.text || '')}</pre>`;
-            return { path: entry.name, html };
+            if (readmes.size >= 200) readmes.delete(readmes.keys().next().value);
+            readmes.set(key, { path: entry.name, html });
+            return readmes.get(key);
         } catch { return null; }
     }
 
@@ -305,7 +313,7 @@ function createPageRoutes(ctx) {
         await insights.recordView(row, { address: req.ip || '', userAgent: String(req.get('user-agent') || ''), subject: signedIn(req) ? viewer(req).subject : null });
         const ref = row.default_branch || 'main';
         const [tree, context] = await Promise.all([git.readTree(row.owner_username, row.name, ref, '').catch(() => null), repoContext(req, row)]);
-        const readme = tree ? await readReadme(row, ref) : null;
+        const readme = tree ? await readReadme(row, ref, tree) : null;
         const cloneRequest = req.query.clone && signedIn(req)
             ? await relay.getForPage({ id: String(req.query.clone), subject: viewer(req).subject })
             : null;
@@ -347,37 +355,64 @@ function createPageRoutes(ctx) {
         return page(req, res, machineViews.cloneToMachinePage({ row, request }), { title: `Clone ${row.owner_username}/${row.name} to your computer`, index: false });
     }));
 
+    // These are page redirects only, after rowFor has admitted the repository. Do not cache a correction across
+    // a change of visibility or ref. API, raw bytes and machine routes keep their existing doors.
+    const missingBrowse = (req, res) => page(req, res, views.notFound(), { status: 404, title: 'Not found' });
+    const redirectBrowse = (req, res, row, at) => res.set('Cache-Control', 'no-store').redirect(301, browseLocation(row, at, req.query.plain === '1'));
+    const correctedBrowse = (req, res, row, original, door, at) => at && (at.ref !== original.ref || at.path !== original.path || at.type !== door)
+        ? redirectBrowse(req, res, row, at) : missingBrowse(req, res);
+    const browseQuery = (req, row) => {
+        const ref = req.query.ref == null || req.query.ref === '' ? row.default_branch || 'main' : req.query.ref;
+        const path = req.query.path == null ? '' : req.query.path;
+        return validRef(ref) && validPath(path) ? { ref, path } : null;
+    };
+
     r.get('/:owner/:name/tree', h(async (req, res) => {
         const row = await rowFor(req, res);
         if (!row) return undefined;
-        const ref = String(req.query.ref || row.default_branch || 'main');
-        const pathAt = String(req.query.path || '');
-        if (!validRef(ref) || !validPath(pathAt)) return page(req, res, views.message({ title: 'Not a ref or path', text: 'That ref or path is not something this server reads.', link: { href: `/${row.owner_username}/${row.name}`, label: 'Back to the repository' } }), { status: 422 });
-        // The view, the tree and the repository's context together (they were read one after another).
-        const [, tree, context] = await Promise.all([
+        const at = browseQuery(req, row);
+        if (!at) return page(req, res, views.message({ title: 'Not a ref or path', text: 'That ref or path is not something this server reads.', link: { href: `/${row.owner_username}/${row.name}`, label: 'Back to the repository' } }), { status: 422 });
+        const { ref, path: pathAt } = at;
+        const tree = await git.readTree(row.owner_username, row.name, ref, pathAt);
+        if (!tree) {
+            const corrected = await browseCorrection(git, row, at);
+            return correctedBrowse(req, res, row, at, 'tree', corrected);
+        }
+        const [, context] = await Promise.all([
             insights.recordView(row, { address: req.ip || '', userAgent: String(req.get('user-agent') || ''), subject: signedIn(req) ? viewer(req).subject : null }),
-            git.readTree(row.owner_username, row.name, ref, pathAt),
             repoContext(req, row),
         ]);
-        if (!tree) return page(req, res, views.notFound(), { status: 404, title: 'Not found' });
         return page(req, res, views.treePage({ row, viewer: viewer(req), tree, ...context }), meta(req, row, { title: `${pathAt || row.name} at ${ref}` }));
     }));
 
     r.get('/:owner/:name/blob', h(async (req, res) => {
         const row = await rowFor(req, res);
         if (!row) return undefined;
-        const ref = String(req.query.ref || row.default_branch || 'main');
-        const pathAt = String(req.query.path || '');
-        if (!validRef(ref) || !validPath(pathAt) || !pathAt) return page(req, res, views.notFound(), { status: 404, title: 'Not found' });
-        await insights.recordView(row, { address: req.ip || '', userAgent: String(req.get('user-agent') || ''), subject: signedIn(req) ? viewer(req).subject : null });
-        let blob = await git.readBlob(row.owner_username, row.name, ref, pathAt, { maxBytes: config.data.maxFileBytes });
-        if (!blob) {
+        const at = browseQuery(req, row);
+        if (!at) return missingBrowse(req, res);
+        const { ref, path: pathAt } = at;
+        let blob = pathAt ? await git.readBlob(row.owner_username, row.name, ref, pathAt, { maxBytes: config.data.maxFileBytes }) : null;
+        if (!blob && pathAt) {
             const whole = await git.blobBytes(row.owner_username, row.name, ref, pathAt, { maxBytes: config.data.maxFileBytes });
-            if (!whole) return page(req, res, views.notFound(), { status: 404, title: 'Not found' });
-            blob = { size: whole.size, binary: true, truncated: whole.truncated, text: null };
+            if (whole) blob = { size: whole.size, binary: true, truncated: whole.truncated, text: null };
         }
+        if (!blob) {
+            const corrected = await browseCorrection(git, row, at);
+            return correctedBrowse(req, res, row, at, 'blob', corrected);
+        }
+        await insights.recordView(row, { address: req.ip || '', userAgent: String(req.get('user-agent') || ''), subject: signedIn(req) ? viewer(req).subject : null });
         const crumbs = pathAt.split('/').map((seg, i, all) => ({ name: seg, path: all.slice(0, i + 1).join('/') }));
         return page(req, res, views.filePage({ row, ref, path: pathAt, blob, crumbs, plain: req.query.plain === '1' }), meta(req, row, { title: `${pathAt} at ${ref}` }));
+    }));
+
+    // Legacy native-looking slash addresses: the named ref may itself contain slashes. Resolve only a
+    // confirmed object in this public repository, then send it to the unambiguous query form.
+    r.get('/:owner/:name/:door(blob|tree)/*', h(async (req, res) => {
+        const row = await rowFor(req, res);
+        if (!row) return undefined;
+        if (req.query.ref != null || req.query.path != null) return missingBrowse(req, res);
+        const corrected = await browseCorrection(git, row, { slash: req.params[0] });
+        return corrected ? redirectBrowse(req, res, row, corrected) : missingBrowse(req, res);
     }));
 
     r.get('/:owner/:name/raw', h(async (req, res) => {
@@ -566,22 +601,27 @@ function createPageRoutes(ctx) {
     r.get('/llms.txt', h(async (_req, res) => {
         const official = await repos.official();
         const base = config.baseUrl.replace(/\/+$/, '');
-        const lines = [
-            '# OpenVibe Git', '', '> Git for OpenVibe: host code with your OpenVibe account, browse it, mirror GitHub, and clone it to your computer with Link.', '',
-            'Every page is server-rendered. A public repository is readable at /<owner>/<name>; its files at /<owner>/<name>/tree and /<owner>/<name>/blob (ref and path are query parameters); a ref as a tarball at /<owner>/<name>/archive/<ref>.tar.gz. The API is /api/v1/repos.', '',
-            '## Official repositories', '',
-            ...official.map((o) => `- [${o.full_name}](${base}/${o.full_name}): ${o.description || 'The OpenVibe projects.'}`), '',
-            agentDocs.forAgents(config),
-            '## Command line', '',
-            'Public Git JSON and Markdown with curl and jq:', '',
-            '```sh',
-            `curl -fsS "${base}/openapi.json" | jq '.paths | keys | length'`,
-            `curl -fsS "${base}/api/v1/repos?limit=5" | jq '.repositories | length'`,
-            `curl -fsS "${base}/docs.md" | head -20`,
-            '```', '',
-            '## Optional', '', `- [Full text (llms-full.txt)](${base}/llms-full.txt): each official repository's README`, '',
-        ];
-        res.type('text/plain').send(lines.join('\n'));
+        const text = require('openvibe-shared/seo').llmsTxt({
+            name: 'OpenVibe Git',
+            summary: 'Git for OpenVibe: host code with your OpenVibe account, browse it, mirror GitHub, and clone it to your computer with Link.',
+            details: 'Every page is server-rendered. A public repository is readable at /<owner>/<name>; its files at /<owner>/<name>/tree and /<owner>/<name>/blob (ref and path are query parameters); a ref as a tarball at /<owner>/<name>/archive/<ref>.tar.gz. The API is /api/v1/repos.',
+            base, agents: agentDocs.descriptor(config),
+            sections: [
+                { title: 'Official repositories', lines: official.length ? official.map((o) => `- [${o.full_name}](${base}/${o.full_name}): ${o.description || 'The OpenVibe projects.'}`) : [''] },
+                // Keep Git’s own public agent notes; the Shared helper adds the network directory before Optional.
+                { title: 'For AI agents', lines: agentDocs.forAgents(config).trim().split('\n').slice(2) },
+                { title: 'Command line', lines: [
+                    'Public Git JSON and Markdown with curl and jq:', '',
+                    '```sh',
+                    `curl -fsS "${base}/openapi.json" | jq '.paths | keys | length'`,
+                    `curl -fsS "${base}/api/v1/repos?limit=5" | jq '.repositories | length'`,
+                    `curl -fsS "${base}/docs.md" | head -20`,
+                    '```',
+                ] },
+            ],
+            optional: [{ title: 'Full text (llms-full.txt)', url: `${base}/llms-full.txt`, note: "each official repository's README" }],
+        });
+        res.type('text/plain').send(text);
     }));
     // The full text for language models (SEO-33): the llms.txt header, then each official repository's README as it is
     // written (the first 6,000 characters), held an hour (11-28: /llms-full.txt was a 404 to agents, llms-check.js).
@@ -639,6 +679,7 @@ function createPageRoutes(ctx) {
                 '/api/v1/repos/{owner}/{name}/archive/{ref}.tar.gz': { get: { summary: 'A gzip tarball of a ref (a tag answers the same bytes)', responses: { 200: { description: 'The tarball' } } } },
                 '/api/v1/repos/{owner}/{name}/commits/{sha}/statuses': { get: { summary: 'The latest status per context for a commit', responses: { 200: { description: 'Statuses' } } }, post: { summary: 'Report a status (git.checks.write)', responses: { 201: { description: 'The status' } } } },
                 '/api/v1/repos/{owner}/{name}/insights': { get: { summary: 'Views, clones, stars and commits per week', responses: { 200: { description: 'Insights' } } } },
+                '/api/v1/official/licensing': { get: { summary: 'The licence, REUSE and contribution files at the root of each official repository', responses: { 200: { description: 'The report and its totals' } } } },
                 '/api/v1/tokens': { post: { summary: 'Make a short-lived Git token', responses: { 201: { description: 'The token, shown once' } } } },
             },
         });

@@ -11,7 +11,10 @@
  *     "engine": "auto",                         // auto | podman | bwrap
  *     "concurrency": 1,                         // the most runs at once (1-32); see maxLoad and minFreeMb
  *     "maxLoad": 16,                            // claim no more while the 1-minute load is this high (default 2 per CPU)
- *     "minFreeMb": 4096,                        // ...or while less memory than this would be left after one more run
+ *     "minFreeMb": 4096,                        // ...or while less memory than this would be left after one more run,
+ *                                               //    counting the memory available now and our runs at their limits
+ *     "reserveMb": 6144,                        // what one more run is counted at until its own limit is known
+ *     "lastLook": true,                       // a red suite's failed files once more, alone (runner/last-look.js)
  *     "testTimeoutScale": 1,                    // OV_TEST_TIMEOUT_SCALE in the test phase (1-10; the node: 2)
  *     "testSerialParallel": 0,                  // OV_SERIAL_PARALLEL: Chrome test files at once (0 = unset, 1-8; 12-18)
  *     "testParallel": 0,                        // OV_TEST_PARALLEL: test files at once per run (0 = the repo decides, 1-32)
@@ -31,7 +34,9 @@
  *       "openvibers/openvibe.shared": {
  *         "install_command": "auto",             // auto (the default): pnpm, npm ci or npm install by lockfile
  *         "test_command": "auto",                // auto: npm test, or nothing when there is no test script
- *         "timeout_seconds": 1800
+ *         "timeout_seconds": 1800,
+ *         "serial_parallel": 2,                  // optional: this repository's OV_SERIAL_PARALLEL (1-8), wins over
+ *         "test_parallel": 4                     //   testSerialParallel; test_parallel (1-32) over testParallel
  *       }
  *     }
  *   }
@@ -102,6 +107,7 @@ function loadConfig(env = process.env) {
         // GitHub's security workflow, in the run (runner/security.js): the secret scan and the dependency audit.
         secretScan: raw.secretScan !== false,
         // The suite on PostgreSQL too (a repository's test:pg): 'off' (default), 'main' (after a merge) or 'all'.
+        lastLook: raw.lastLook !== false,
         testPg: ['off', 'main', 'all'].includes(raw.testPg) ? raw.testPg : 'off',
         audit: raw.audit !== false,
         // Ask each run's sandbox what it is (OS, Node, ffmpeg, Chrome: runner/environment.js) before the install; one
@@ -140,6 +146,9 @@ function loadConfig(env = process.env) {
             memory_mb: int(item && item.memory_mb, 6144, 512, 12288),
             // As security.yml's audit-fail-level: critical (default), high, or none (report only).
             audit_fail_level: ['critical', 'high', 'none'].includes(item && item.audit_fail_level) ? item.audit_fail_level : 'critical',
+            // The runner's own test settings for this repository (12-28); 0 = the runner-wide testSerialParallel/testParallel.
+            serial_parallel: int(item && item.serial_parallel, 0, 0, 8),
+            test_parallel: int(item && item.test_parallel, 0, 0, 32),
         },
     ]));
     if (!cfg.token) throw new Error(`no runner token: write it to ${tokenFile} (0600) or set GIT_CI_RUNNER_TOKEN`);
@@ -151,7 +160,8 @@ function loadConfig(env = process.env) {
 
 /** What the runner registers with the forge: one object per configured repository. */
 function registrations(cfg) {
-    return Object.entries(cfg.repos).map(([full_name, item]) => ({ full_name, ...item }));
+    // serial_parallel and test_parallel stay on the runner: the forge has no use for them.
+    return Object.entries(cfg.repos).map(([full_name, { serial_parallel: _s, test_parallel: _t, ...item }]) => ({ full_name, ...item }));
 }
 
 module.exports = { configFile, loadConfig, registrations, expand };

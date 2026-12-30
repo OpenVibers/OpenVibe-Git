@@ -20,7 +20,8 @@ npm run test:pg        # the same through PostgreSQL + PgBouncer
 ```
 
 Production reads `/etc/openvibe/git.env`; see `.env.example`. `DATABASE_URL` serves, `DATABASE_DIRECT_URL` migrates, and
-`GIT_DATA_DIR` holds the bare repositories (`DATA_DIR/repos/<owner>/<name>.git`).
+`GIT_DATA_DIR` holds the bare repositories (`DATA_DIR/repos/<owner>/<name>.git`) and, under `DATA_DIR/cache/`, each
+repository's worked-out folder answers (last commit per entry, by commit): safe to delete, they are worked out again.
 
 ## Official mirrors
 
@@ -51,6 +52,12 @@ A run is due when `GIT_OFFICIAL_SYNC_MS` (default six hours) has passed since th
 is a row in the database, so a deploy does not reset the interval. The first check is shortly after boot and the
 job ticks hourly, in the background: `/api/ready` never waits on it, and a failed run waits for the next due time.
 An empty `GIT_OFFICIAL_ORG` turns the job off, and so does drill mode.
+
+`GET /api/v1/official/licensing` checks the mirrors as they are now: for each public official repository, the
+licence files (`LICENSE`, `LICENCE`, `COPYING`, `UNLICENSE`, with an extension or an upper-case suffix), the REUSE
+markers (`REUSE.toml`, `.reuse/`, `LICENSES/`) and `CONTRIBUTING` at the root of its default branch, with the totals and
+the repositories without a licence or a contribution guide. A repository that has no commit on its default branch here
+or could not be read is listed under `not_checked`, never counted as missing a file. The answer is kept five minutes.
 
 ## Tarballs, pins and checks
 
@@ -130,7 +137,7 @@ the Link's own `/api/v1/link/clone-requests/:id`, `/api/v1/link/machines/:id/{he
 `POST /api/v1/link/machines/:id/clone-requests/:clr`. Tests: `test/link-relay.test.js`, `test/clone-to-machine.test.js`.
 
 <!-- versions:start -->
-- openvibe-contracts: v0.490.0
-- openvibe-sdk: v0.239.0
-- openvibe-shared: v4.492.0
+- openvibe-contracts: v0.521.0
+- openvibe-sdk: v0.263.0
+- openvibe-shared: v4.579.0
 <!-- versions:end -->

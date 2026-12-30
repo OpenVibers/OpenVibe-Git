@@ -368,7 +368,7 @@ function filePage({ row, ref, path: filePath, blob, crumbs = [], plain = false }
     }
     return `<div class="git-file">
 <header class="git-page-head git-file-head">
-  <p class="git-crumb"><a href="${base}">${esc(row.full_name || `${row.owner_username}/${row.name}`)}</a> ${icon('chevron')} ${crumbs.map((c, i) => `${i ? icon('chevron') : ''}<a href="${base}/blob${qs({ ref, path: c.path })}">${esc(c.name)}</a>`).join('')}</p>
+  <p class="git-crumb"><a href="${base}">${esc(row.full_name || `${row.owner_username}/${row.name}`)}</a> ${icon('chevron')} ${crumbs.map((c, i) => `${i ? icon('chevron') : ''}<a href="${base}/${i === crumbs.length - 1 ? 'blob' : 'tree'}${qs({ ref, path: c.path })}">${esc(c.name)}</a>`).join('')}</p>
   <h1>${esc(filePath.split('/').pop())}</h1>
   <p class="git-file-meta"><span class="git-chip">${esc(ref)}</span> ${esc(blob.size != null ? bytes(blob.size) : '')} ${blob.text ? `· ${String(blob.text).split('\n').length} lines` : ''} · ${esc(lang)}</p>
   <div class="git-actions"><a class="ovk-btn ovk-btn--ghost" href="${raw}">${icon('download')} Raw</a><a class="ovk-btn ovk-btn--ghost" href="${hist}">${icon('clock')} History</a><a class="ovk-btn ovk-btn--ghost" href="${base}/blame/${encodeURIComponent(ref)}/${filePath.split('/').map(encodeURIComponent).join('/')}">Blame</a><a class="ovk-btn ovk-btn--ghost" href="${base}">${icon('back')} Repository</a></div>

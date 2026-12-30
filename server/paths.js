@@ -11,5 +11,7 @@ const DATA_DIR = path.resolve(process.env.GIT_DATA_DIR || process.env.DATA_DIR |
 const REPOS_DIR = path.join(DATA_DIR, 'repos');
 const HOOKS_DIR = path.join(DATA_DIR, 'no-hooks');
 const TMP_DIR = path.join(DATA_DIR, 'tmp');
+// Answers worked out from a commit that never change (a folder's last commits), kept so a restart does not redo them.
+const CACHE_DIR = path.join(DATA_DIR, 'cache');
 
-module.exports = { DATA_DIR, REPOS_DIR, HOOKS_DIR, TMP_DIR };
+module.exports = { DATA_DIR, REPOS_DIR, HOOKS_DIR, TMP_DIR, CACHE_DIR };

@@ -47,7 +47,7 @@ class CatFile {
                 const line = this.buf.subarray(0, nl).toString('utf8');
                 this.buf = this.buf.subarray(nl + 1);
                 const parts = line.split(' ');
-                if (parts[0] === 'missing' || parts[1] === 'missing') {
+                if (parts[0] === 'missing' || parts[1] === 'missing' || parts[1] === 'ambiguous') {   // a short name two objects share
                     const p = this.pending; this.pending = null; p.resolve(null);
                     this.next();
                     continue;
@@ -96,6 +96,7 @@ function createCatFilePool({ max = 8, idleMs = 60_000 } = {}) {
     return {
         async read(cwd, spec) {
             let entry = open.get(cwd);
+            if (entry && entry.cat.dead) { clearTimeout(entry.timer); open.delete(cwd); entry = null; }   // exited: start again
             if (!entry) {
                 if (open.size >= max) {
                     const [oldCwd, old] = open.entries().next().value;
@@ -109,10 +110,12 @@ function createCatFilePool({ max = 8, idleMs = 60_000 } = {}) {
             clearTimeout(entry.timer);
             try { return await entry.cat.read(spec); }
             finally {
-                entry.timer = setTimeout(() => { entry.cat.close(); open.delete(cwd); }, idleMs);
+                entry.timer = setTimeout(() => { entry.cat.close(); if (open.get(cwd) === entry) open.delete(cwd); }, idleMs);
                 entry.timer.unref();
             }
         },
+        /** A repository removed (or replaced) on disk: its process would go on reading the old one. */
+        forget(cwd) { const e = open.get(cwd); if (e) { clearTimeout(e.timer); e.cat.close(); open.delete(cwd); } },
         close() { for (const [, e] of open) { clearTimeout(e.timer); e.cat.close(); } open.clear(); },
         size() { return open.size; },
     };

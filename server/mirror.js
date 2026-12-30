@@ -47,6 +47,7 @@ function createMirrors({ store, repos, config, git, github, githubLinks = null, 
                     if (changed) await git.fetchMirror(row.owner_username, row.name, { timeoutMs: config.mirrors.timeoutMs });
                 }
                 await store.execute("UPDATE git_repos SET mirror_state = 'ready', mirror_error = NULL, mirror_last_synced_at = now(), pushed_at = now(), updated_at = now() WHERE id = ?", [row.id]);
+                if (git.prepare) git.prepare(row.owner_username, row.name, row.default_branch);   // the page's tree, behind
                 await repos.refreshLanguages(row);
                 await repos.recordEvent(row, 'mirror', { subject: null, username: null }, { state: 'ready' });
                 return { ok: true };
@@ -101,6 +102,8 @@ function createMirrors({ store, repos, config, git, github, githubLinks = null, 
     /** After a push: mark it and, if a push mirror is on, push back to GitHub. */
     async function afterPush(row) {
         await store.execute('UPDATE git_repos SET pushed_at = now(), updated_at = now() WHERE id = ?', [row.id]);
+        // The default branch's page is worked out now, not by its first reader (never awaited: the push has its answer).
+        if (git.prepare) git.prepare(row.owner_username, row.name, row.default_branch);
         await repos.refreshLanguages(row);
         if (!row.push_mirror_url) return;
         // The repository's own token, else its owner's linked GitHub token (plan §AD.10 step 3), else OpenVibers' for an

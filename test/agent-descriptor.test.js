@@ -61,8 +61,9 @@ const { boot } = require('./helpers/boot');
             '/api/v1/repos', '/api/v1/repos/{owner}/{name}', '/api/v1/repos/{owner}/{name}/tree', '/api/v1/repos/{owner}/{name}/blob',
             '/api/v1/repos/{owner}/{name}/commits', '/api/v1/repos/{owner}/{name}/archive/{ref}.tar.gz',
             '/api/v1/repos/{owner}/{name}/commits/{sha}/statuses', '/api/v1/repos/{owner}/{name}/insights', '/api/v1/tokens',
+            '/api/v1/official/licensing',
         ];
-        assert.deepEqual(Object.keys(specRes.json().paths).sort(), expectedPaths.slice().sort(), 'OpenAPI path count is the actual nine routes');
+        assert.deepEqual(Object.keys(specRes.json().paths).sort(), expectedPaths.slice().sort(), 'OpenAPI path count is the actual ten routes');
 
         const sam = t.asUser('cmd-demo');
         for (let i = 0; i < 6; i++) await t.ctx.repos.create({ actor: sam, name: `recipe-demo-${i}`, starter: 'empty', visibility: 'public' });

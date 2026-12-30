@@ -54,7 +54,7 @@ function parseGithubUrl(input) {
     return { full_name: `${parts[0]}/${name}`, clone_url: `https://github.com/${parts[0]}/${name}.git` };
 }
 
-function createGithubClient({ config, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, lookup = null, guard = null }) {
+function createGithubClient({ config, fetchImpl = globalThis.fetch, now = () => Date.now(), log = console, lookup = null, guard = null, cardWaitMs = 250 }) {
     const cache = new Map();   // full_name (lower) → { at, card }
     const metaCache = new Map();
     const probeCache = new Map();
@@ -73,12 +73,29 @@ function createGithubClient({ config, fetchImpl = globalThis.fetch, now = () => 
         return res.json();
     }
 
-    /** The cached card for a GitHub twin. Returns null rather than failing a page. */
+    /**
+     * The card for a GitHub twin, never holding a page: a kept card shows at once and, once older than cacheMs, is read
+     * again behind it; with none kept the page waits at most cardWaitMs, then shows without it (the read goes on, and
+     * the next page has it). Two pages at once ask GitHub once. `fresh` waits for the read. Null rather than failing.
+     */
+    const reading = new Map();
     async function card(full, { branch = 'main', fresh = false } = {}) {
         const key = String(full || '').toLowerCase();
         if (!FULL_RE.test(String(full || ''))) return null;
         const hit = cache.get(key);
         if (!fresh && hit && now() - hit.at < config.github.cacheMs) return hit.card;
+        let read = reading.get(key);
+        if (!read) {
+            read = readCard(full, key, branch, hit).finally(() => reading.delete(key));
+            reading.set(key, read);
+        }
+        if (fresh) return read;
+        if (hit) return hit.card;
+        let timer;
+        const late = new Promise((resolve) => { timer = setTimeout(resolve, cardWaitMs, null); });
+        return Promise.race([read, late]).finally(() => clearTimeout(timer));
+    }
+    async function readCard(full, key, branch, hit) {
         try {
             const [repo, prs, status] = await Promise.all([
                 api(`/repos/${encodeURIComponent(full.split('/')[0])}/${encodeURIComponent(full.split('/')[1])}`).catch(() => null),

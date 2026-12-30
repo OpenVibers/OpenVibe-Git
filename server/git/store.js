@@ -17,9 +17,9 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { runGit, runText, configEnv, spawnGit } = require('./run');
-const { validRef, validPath, checkRefWithGit } = require('./refs');
+const { validOwner, validName, validRef, validPath, checkRefWithGit } = require('./refs');
 const { createCatFilePool } = require('./cat-file');
-const { REPOS_DIR, HOOKS_DIR, TMP_DIR } = require('../paths');
+const { REPOS_DIR, HOOKS_DIR, TMP_DIR, CACHE_DIR } = require('../paths');
 
 const REC = '\x1e';
 const catFiles = createCatFilePool();
@@ -83,11 +83,19 @@ async function setRemote(dir, url) {
     await runGit(['remote', 'add', 'origin', url], { cwd: dir });
 }
 
-/** The commit a ref names, or null. */
+/**
+ * The commit a ref names, or null. Asked of the repository's running cat-file (a ref is read from disk on every
+ * question, so a push shows at once): a new git process costs about 0.15 s on git.openvibe.codes (2026-12-28), more
+ * than the rest of a page. rev-parse answers when cat-file cannot.
+ */
 async function resolveCommit(owner, name, ref) {
     if (!validRef(ref)) return null;
     const dir = repoDir(owner, name);
     if (!(await repoExists(owner, name))) return null;
+    try {
+        const obj = await catFiles.read(dir, `${ref}^{commit}`);
+        return obj && obj.type === 'commit' ? obj.sha : null;
+    } catch { /* cat-file is not running: ask rev-parse */ }
     try {
         const out = await runText(['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`], { cwd: dir });
         return out.trim() || null;
@@ -124,38 +132,110 @@ function parseLsTree(text) {
  * newest first with the paths each commit changed; the first commit naming an entry is its last one, and the walk
  * stops as soon as every entry has one. Was one `git log -1` per entry, one after another, and without the ref (so a
  * branch's tree showed the default branch's history): git.openvibe.codes tree pages took 0.86 s on average and 4.7 s
- * at p95 (2026-11-19). A commit's tree never changes, so the answer is kept by commit and directory.
+ * at p95 (2026-11-19). A commit's tree never changes, so the answer is kept by commit and directory: in memory, and
+ * on disk per repository (DATA_DIR/cache/<owner>/<name>.git.json, its newest ON_DISK answers) for a restart. Two
+ * readers of the same new commit share one walk; a commit on top of a known one walks only the commits since it.
  */
-const LAST_COMMITS_MAX = 2000;
-const lastCommitsKept = new Map();
+function bounded(max) {   // a Map that drops the longest unused key past `max`
+    const m = new Map();
+    return {
+        get(k) { const v = m.get(k); if (v !== undefined) { m.delete(k); m.set(k, v); } return v; },
+        set(k, v) { m.delete(k); m.set(k, v); if (m.size > max) m.delete(m.keys().next().value); },
+        clear: () => m.clear(),
+    };
+}
+const ON_DISK = 32;
+const lastCommitsKept = bounded(2000);   // `${dir}\0${sha}\0${dirPath}` → Map(name → last commit)
+const onDisk = bounded(200);              // dir → Promise<Map(`${sha}:${dirPath}` → { name: last commit })>
+const walking = new Map();
+const keptFile = (dir) => path.join(CACHE_DIR, `${path.relative(REPOS_DIR, dir)}.json`);
+function diskFor(dir) {
+    let m = onDisk.get(dir);
+    if (!m) {
+        m = fs.readFile(keptFile(dir), 'utf8').then((text) => new Map(Object.entries(JSON.parse(text)))).catch(() => new Map());
+        onDisk.set(dir, m);
+    }
+    return m;
+}
+async function keepOnDisk(dir, sha, dirPath, found) {
+    const m = await diskFor(dir);
+    m.delete(`${sha}:${dirPath}`);
+    m.set(`${sha}:${dirPath}`, Object.fromEntries(found));
+    while (m.size > ON_DISK) m.delete(m.keys().next().value);
+    const file = keptFile(dir);
+    const tmp = `${file}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    try {
+        await fs.writeFile(tmp, JSON.stringify(Object.fromEntries(m)));
+        await fs.rename(tmp, file);
+    } finally { await fs.rm(tmp, { force: true }).catch(() => {}); }
+}
+async function knownLastCommits(dir, sha, dirPath) {
+    const key = `${dir}\0${sha}\0${dirPath}`;
+    let kept = lastCommitsKept.get(key);
+    if (!kept) {
+        const stored = (await diskFor(dir)).get(`${sha}:${dirPath}`);
+        if (stored) lastCommitsKept.set(key, kept = new Map(Object.entries(stored)));
+    }
+    return kept || null;
+}
 async function lastCommitsFor(dir, sha, dirPath, names, { timeoutMs = 15_000 } = {}) {
     const key = `${dir}\0${sha}\0${dirPath}`;
-    const kept = lastCommitsKept.get(key);
+    const kept = await knownLastCommits(dir, sha, dirPath);
     if (kept && names.every((n) => kept.has(n))) return kept;
-    const found = await walkLastCommits(dir, sha, dirPath, names, timeoutMs);
-    if (found.size === new Set(names).size) {   // only a complete answer is kept: a timed-out walk is asked again
-        if (lastCommitsKept.size >= LAST_COMMITS_MAX) lastCommitsKept.delete(lastCommitsKept.keys().next().value);
-        lastCommitsKept.set(key, found);
-    }
-    return found;
+    if (walking.has(key)) return walking.get(key);
+    const work = (async () => {
+        const walk = await sinceKnown(dir, sha, dirPath, names, timeoutMs) || await walkLastCommits(dir, [sha], dirPath, names, timeoutMs);
+        if (walk.complete && walk.found.size === new Set(names).size) {   // a timed-out walk is asked again
+            lastCommitsKept.set(key, walk.found);
+            keepOnDisk(dir, sha, dirPath, walk.found).catch(() => {});
+        }
+        return walk.found;
+    })().finally(() => walking.delete(key));
+    walking.set(key, work);
+    return work;
 }
-function walkLastCommits(dir, sha, dirPath, names, timeoutMs) {
+/**
+ * A commit on top of a known one, through single-parent commits only (at most 32 back, their parents read through
+ * cat-file): each of them changes only what it names, so `git log <sha> ^<known>` and the known answer for the rest
+ * is the whole walk's answer. A merge on the way walks from the start.
+ */
+async function sinceKnown(dir, sha, dirPath, names, timeoutMs) {
+    let at = sha;
+    for (let i = 0; i < 32; i += 1) {
+        const obj = await catFiles.read(dir, at).catch(() => null);
+        if (!obj || obj.type !== 'commit') return null;
+        const head = obj.data.toString('utf8').split('\n\n')[0];
+        const parents = [...head.matchAll(/^parent ([0-9a-f]{40,64})$/gm)].map((m) => m[1]);
+        if (parents.length !== 1) return null;
+        [at] = parents;
+        const base = await knownLastCommits(dir, at, dirPath);
+        if (base) {
+            const walk = await walkLastCommits(dir, [sha, `^${at}`], dirPath, names, timeoutMs);
+            for (const n of names) if (!walk.found.has(n) && base.has(n)) walk.found.set(n, base.get(n));
+            return walk;
+        }
+    }
+    return null;
+}
+/** { found: Map(name → last commit), complete: the walk saw every commit it had to, or found every entry }. */
+function walkLastCommits(dir, revs, dirPath, names, timeoutMs) {
     const want = new Set(names);
     const found = new Map();
-    if (!want.size) return Promise.resolve(found);
+    if (!want.size) return Promise.resolve({ found, complete: true });
     const prefix = dirPath ? `${dirPath}/` : '';
-    const args = ['log', '--format=%x1e%H%x00%s%x00%cI%x00%an', '--name-only', '-z', '--no-renames', sha, '--'];
+    const args = ['log', '--format=%x1e%H%x00%s%x00%cI%x00%an', '--name-only', '-z', '--no-renames', ...revs, '--'];
     if (dirPath) args.push(dirPath);
     return new Promise((resolve) => {
         let child;
-        try { child = spawnGit(args, { cwd: dir, timeoutMs }); } catch { resolve(found); return; }
+        try { child = spawnGit(args, { cwd: dir, timeoutMs }); } catch { resolve({ found, complete: false }); return; }
         let buf = '';
         let done = false;
-        const finish = () => {
+        const finish = (complete) => {
             if (done) return;
             done = true;
             try { child.kill('SIGKILL'); } catch { /* already gone */ }
-            resolve(found);
+            resolve({ found, complete: complete || found.size >= want.size });
         };
         const take = (record) => {
             const parts = record.split('\0');
@@ -176,38 +256,55 @@ function walkLastCommits(dir, sha, dirPath, names, timeoutMs) {
             while ((end = buf.indexOf('\x1e', 1)) > 0) {
                 take(buf.slice(1, end));
                 buf = buf.slice(end);
-                if (found.size >= want.size) return finish();
+                if (found.size >= want.size) return finish(true);
             }
         });
-        child.stdout.on('error', finish);
-        child.on('error', finish);
-        child.on('close', () => { if (buf.startsWith('\x1e')) take(buf.slice(1)); finish(); });
+        child.stdout.on('error', () => finish(false));
+        child.on('error', () => finish(false));
+        child.on('close', (code) => { if (buf.startsWith('\x1e')) take(buf.slice(1)); finish(code === 0); });
     });
 }
 
-/** One directory at a ref: entries with mode, size and the last commit that touched each. */
+/** One directory at a ref: entries with mode, size and the last commit that touched each. A commit's listing is kept. */
+const listings = bounded(1000);
 async function readTree(owner, name, ref, dirPath = '', { withLastCommit = true, limit = 300 } = {}) {
     if (!validRef(ref) || !validPath(dirPath)) return null;
     const sha = await resolveCommit(owner, name, ref);
     if (!sha) return null;
     const dir = repoDir(owner, name);
-    // `<commit>:<dir>` lists the directory's children by their own names. `<commit> -- <dir>` (until 2026-11-19) listed
-    // the directory itself, so every subfolder on git.openvibe.codes showed one row: the folder, at "dir/dir".
-    let out;
-    try {
-        out = await runText(['ls-tree', '-z', '-l', dirPath ? `${sha}:${dirPath}` : sha], { cwd: dir, maxBuffer: 8 * 1024 * 1024 });
-    } catch (err) {
-        if (err && err.code === 128) return null;   // no such directory at this ref, or a file
-        throw err;
+    let entries = listings.get(`${dir}\0${sha}\0${dirPath}`);
+    if (!entries) {
+        // `<commit>:<dir>` lists the directory's children by their own names. `<commit> -- <dir>` (until 2026-11-19)
+        // listed the directory itself, so every subfolder on git.openvibe.codes showed one row: the folder, at "dir/dir".
+        let out;
+        try {
+            out = await runText(['ls-tree', '-z', '-l', dirPath ? `${sha}:${dirPath}` : sha], { cwd: dir, maxBuffer: 8 * 1024 * 1024 });
+        } catch (err) {
+            if (err && err.code === 128) return null;   // no such directory at this ref, or a file
+            throw err;
+        }
+        entries = parseLsTree(out);
+        if (entries.length <= 2000) listings.set(`${dir}\0${sha}\0${dirPath}`, entries);
     }
-    const entries = parseLsTree(out);
-    const shown = entries.slice(0, limit);
+    const shown = entries.slice(0, limit).map((e) => ({ ...e }));
     for (const e of shown) e.path = dirPath ? `${dirPath}/${e.name}` : e.name;
     if (withLastCommit) {
         const last = await lastCommitsFor(dir, sha, dirPath, shown.map((e) => e.name)).catch(() => new Map());
         for (const e of shown) e.last_commit = last.get(e.name) || null;
     }
     return { ref, path: dirPath, commit: sha, entries: shown, truncated: entries.length > shown.length };
+}
+
+/** The existing browse object's type, without reading its contents. Used only after the page's visibility check. */
+async function browseType(owner, name, ref, filePath = '') {
+    if (!validOwner(owner) || !validName(name) || !validRef(ref) || !validPath(filePath)) return null;
+    const sha = await resolveCommit(owner, name, ref);
+    if (!sha) return null;
+    if (!filePath) return 'tree';
+    try {
+        const type = (await runText(['cat-file', '-t', '--', `${sha}:${filePath}`], { cwd: repoDir(owner, name), maxBuffer: 1024 })).trim();
+        return type === 'tree' || type === 'blob' ? type : null;
+    } catch { return null; }
 }
 
 /** A file's bytes through the repository's cat-file process; null when it is not a blob at that ref. */
@@ -307,6 +404,7 @@ async function commitFiles(owner, name, { branch, message, files, base, author, 
 }
 
 /** The history of a ref, optionally of one path. */
+const histories = bounded(500);
 async function history(owner, name, ref, { path: filePath = '', limit = 50, skip = 0 } = {}) {
     if (!validRef(ref) || !validPath(filePath)) return null;
     const sha = await resolveCommit(owner, name, ref);
@@ -315,7 +413,12 @@ async function history(owner, name, ref, { path: filePath = '', limit = 50, skip
     const n = Math.max(1, Math.min(200, Number(limit) || 50));
     const args = ['log', `--max-count=${n}`, `--skip=${Math.max(0, Number(skip) || 0)}`, `--format=%H%x00%h%x00%s%x00%an%x00%ae%x00%cI%x00%P${REC}`, sha];
     if (filePath) args.push('--', filePath);
-    const out = await runText(args, { cwd: dir, maxBuffer: 16 * 1024 * 1024 });
+    const key = `${dir}\0${args.join('\0')}`;   // the commit is in it: a page of history never changes
+    let out = histories.get(key);
+    if (out === undefined) {
+        out = await runText(args, { cwd: dir, maxBuffer: 16 * 1024 * 1024 });
+        if (out.length <= 256 * 1024) histories.set(key, out);
+    }
     return out.split(REC).map((r) => r.replace(/^\n/, '')).filter(Boolean).map((rec) => {
         const [shaFull, short, subject, authorName, authorEmail, date, parents] = rec.split('\x00');
         return { sha: shaFull, short, subject, author: { name: authorName, email: authorEmail }, date, parents: parents ? parents.split(' ').filter(Boolean) : [] };
@@ -551,12 +654,23 @@ async function pushMirror(owner, name, url, { token, timeoutMs = 600_000 } = {})
 }
 
 async function removeRepo(owner, name) {
+    catFiles.forget(repoDir(owner, name));
     await fs.rm(repoDir(owner, name), { recursive: true, force: true });
+    onDisk.set(repoDir(owner, name), Promise.resolve(new Map()));
+    await fs.rm(keptFile(repoDir(owner, name)), { force: true });   // its commit messages go with it
 }
+
+/** After a push: the branch's top folder and its last commits are worked out now, so the first reader does not wait. */
+function prepare(owner, name, ref) {
+    return readTree(owner, name, ref || 'main', '').then(() => true, () => false);
+}
+
+/** Tests: forget what memory keeps, as a restart does (the disk copy stays). */
+function forgetKept() { for (const m of [lastCommitsKept, onDisk, listings, histories]) m.clear(); }
 
 module.exports = {
     repoDir, ensureDataDirs, repoExists, repoBytes, initRepo, setRepoConfig, setRemote, resolveCommit, resolveTree, defaultRef,
-    readTree, readBlob, rawBlob, blobBytes, history, commitDetail, branches, tags, contributors, commitsPerWeek, languages, commitFiles,
+    readTree, readBlob, rawBlob, blobBytes, browseType, history, commitDetail, branches, tags, contributors, commitsPerWeek, languages, commitFiles,
     writeInitialCommit, cloneMirror, cloneLocal, fetchMirror, pushMirror, removeRepo, parseLsTree, catFiles,
-    remoteRefs, localRefs, mirrorChanged,
+    remoteRefs, localRefs, mirrorChanged, prepare, forgetKept,
 };

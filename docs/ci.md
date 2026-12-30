@@ -88,9 +88,9 @@ reason.
 | filesystem | read-only root (`--read-only`), a tmpfs `/tmp`, and **one** host path: the per-run work directory bind-mounted at `/workspace`. No home, no `/etc/openvibe`, no git checkout of the runner, no Docker socket, no SSH agent |
 | secrets | none. The runner's own token is not mounted; no repository secret is passed; the container environment is an allowlist (HOME, PATH, locale, npm cache inside the workspace). The GitHub status is posted by the runner process after the sandbox exits, using the workstation's own `gh` login; no GitHub token is in the runner's config or in a container. |
 | network | install: loopback only, with the proxy on a Unix socket (the sandbox has no route anywhere else). test: no network namespace route at all |
-| limits | `--cpus 4`, `--memory 6144m` (swap the same), `--pids-limit 2048`, 30 minutes wall clock (configurable 30 s–1 h). A run past it is killed and reported `timed_out`; a runner that disappears is reaped by the service a minute after its limit |
+| limits | `--cpus 4`, `--memory 6144m` (swap the same), `--pids-limit 2048`, 30 minutes wall clock (configurable 30 s–1 h). A run past it is killed and reported `timed_out` ("stopped: time limit"); a runner that disappears is reaped by the service a minute after its limit. Under bubblewrap the scope has `OOMPolicy=continue`: a process over the memory limit (one Chrome) is killed alone and its test fails, the run goes on; the description and the end of the log give the peak, the limit and how many processes the limit ended |
 | capabilities | all dropped, `no-new-privileges`, a new session; bubblewrap also disables nested user namespaces |
-| concurrency | one live run per branch (the forge's rule); `concurrency` is the most runs at once per runner (1 by default, at most 32); before each claim the runner checks the machine has room (`maxLoad`, `minFreeMb`: runner/admit.js). Runs moved to the front come first, then pull request branches before default-branch checks, oldest first within each |
+| concurrency | one live run per branch (the forge's rule); `concurrency` is the most runs at once per runner (1 by default, at most 32); before each claim the runner checks the machine has room (`maxLoad`, `minFreeMb`: runner/admit.js), counting the runs it has at their memory limits. A repository's `serial_parallel` / `test_parallel` in git-ci.json win over the runner's `testSerialParallel` / `testParallel`. Runs moved to the front come first, then pull request branches before default-branch checks, oldest first within each |
 
 **What is not contained, and why.** A container is not a virtual machine: a kernel or runtime escape is still a
 host compromise, and the workstation is the busiest machine in the estate (it also runs the portal and agent jobs).
@@ -172,6 +172,11 @@ repositories) to `ov-node-01` (8 cores, 15 GB):
   `high`, or `none`). Findings fail the run after the tests have run, and the description names them. gitleaks is
   the version and checksum security.yml pins, installed at /usr/local/bin by `node-setup.sh`.
 
+- **The last look** (`lastLook`, on unless `false`; 2026-12-28): when a suite is red, the files that failed run once more,
+  one at a time and with twice the time (`runner/last-look.js`; `npm test` must be `node test/run.js`, at most 40 files,
+  at most 25 minutes of the run's own limit). All pass: the run is green and its description says `passed only on their
+  own: …`. One fails again: red, and the description names it. Machines that share their cores among runs were red five
+  times out of six before, for waits that ran out.
 - **The suite on PostgreSQL too** (`testPg`, 2026-11-19): a repository's `test:pg` runs after its tests pass, with
   PostgreSQL 18, PgBouncer and Valkey started inside the sandbox by its own `openvibe-sdk/scripts/test-services.sh`
   from the host's packages (no Docker; each sandbox has its own loopback, so runs side by side do not share ports).
