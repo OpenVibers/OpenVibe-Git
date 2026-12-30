@@ -49,6 +49,37 @@ function intBetween(value, fallback, min, max, code) {
     return n;
 }
 
+// Where a run ran (runner/environment.js), as the runner reported it: known keys only, short plain text, at most 20
+// lockfiles. Anything else is dropped; nothing a runner sends is stored as it came.
+const ENV_TEXT = ['os', 'kernel', 'arch', 'node', 'npm', 'pnpm', 'ffmpeg', 'chrome', 'image'];
+const envText = (value, max = 120) => {
+    const s = typeof value === 'string' ? value.replace(/[^\x20-\x7e]/g, '').trim().slice(0, max) : '';
+    return s || null;
+};
+
+function cleanEnvironment(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const out = {};
+    if (['podman', 'bwrap'].includes(value.engine)) out.engine = value.engine;
+    for (const key of ENV_TEXT) {
+        const v = envText(value[key], key === 'image' ? 200 : 120);
+        if (v) out[key] = v;
+    }
+    out.probe = ['ok', 'failed', 'off'].includes(value.probe) ? value.probe : 'off';
+    if (Array.isArray(value.lockfiles)) {
+        out.lockfiles = value.lockfiles.slice(0, 20).map((f) => ({
+            path: envText(f && f.path, 200),
+            sha256: f && typeof f.sha256 === 'string' && /^[0-9a-f]{64}$/.test(f.sha256) ? f.sha256 : null,
+        })).filter((f) => f.path && !f.path.includes('..') && !f.path.startsWith('/'));
+    }
+    return out;
+}
+
+function readEnvironment(textValue) {
+    if (!textValue) return null;
+    try { return cleanEnvironment(JSON.parse(textValue)); } catch { return null; }
+}
+
 function rowToRun(row, { baseUrl = '', owner = null, name = null, log = false } = {}) {
     if (!row) return null;
     const full = owner && name ? `${owner}/${name}` : null;
@@ -69,6 +100,8 @@ function rowToRun(row, { baseUrl = '', owner = null, name = null, log = false } 
         duration_ms: row.duration_ms == null ? null : Number(row.duration_ms),
         created_at: row.created_at,
         first_at: row.first_at || null,
+        // A row read without the column (the board's short list) says nothing, rather than "not recorded".
+        ...('environment' in row ? { environment: readEnvironment(row.environment) } : {}),
         url: full ? `${String(baseUrl).replace(/\/+$/, '')}/${full}/ci/${row.id}` : null,
         ...(log ? { log: row.log || '' } : {}),
     };
@@ -147,9 +180,10 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
         if (same) {
             const description = text(`Same files as ${same.sha.slice(0, 12)} (${same.branch}), which passed: ${same.description || 'passed'}`, 1000);
             await store.execute(
-                `INSERT INTO git_ci_runs (id, repo_id, sha, branch, pusher, source, state, description, runner, started_at, finished_at, duration_ms, tree, exit_code)
-                 VALUES (?, ?, ?, ?, ?, ?, 'success', ?, 'forge (same files)', now(), now(), 0, ?, 0)`,
-                [id, row.id, clean, ref, pusher ? text(pusher, 200) : null, text(source, 20), description, tree],
+                `INSERT INTO git_ci_runs (id, repo_id, sha, branch, pusher, source, state, description, runner, started_at, finished_at, duration_ms, tree, exit_code, environment)
+                 VALUES (?, ?, ?, ?, ?, ?, 'success', ?, 'forge (same files)', now(), now(), 0, ?, 0, ?)`,
+                // The run that tested these files is the evidence: where it ran comes along.
+                [id, row.id, clean, ref, pusher ? text(pusher, 200) : null, text(source, 20), description, tree, same.environment || null],
             );
             await checks.recordIfChanged(row.id, clean, {
                 context: settings.context || CONTEXT, state: 'success', description: text(`Same files as ${same.sha.slice(0, 12)}, which passed`, 140), target_url: runUrl(row, id),
@@ -359,7 +393,7 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
     }
 
     /** The runner's verdict. A superseded run keeps the newer run's status; it is never overwritten. */
-    async function finish(id, { state, description = '', exit_code = null, duration_ms = null } = {}) {
+    async function finish(id, { state, description = '', exit_code = null, duration_ms = null, environment = null } = {}) {
         const row = await runRow(id);
         if (!row) return { ok: false, state: 'missing' };
         if (row.state !== 'running') return { ok: false, state: row.state };
@@ -369,10 +403,12 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
         const elapsed = duration_ms == null ? Math.max(0, now() - started) : Math.max(0, Number(duration_ms) || 0);
         const word = state === 'timed_out' ? 'timed out' : state;
         const line = text(description, 1024) || `Forge runner ${word} in ${Math.round(elapsed / 1000)}s`;
+        const ranOn = cleanEnvironment(environment);
+        const ranOnText = ranOn ? JSON.stringify(ranOn) : null;
         await store.execute(
-            `UPDATE git_ci_runs SET state = ?, description = ?, exit_code = ?, duration_ms = ?, finished_at = now(), updated_at = now()
+            `UPDATE git_ci_runs SET state = ?, description = ?, exit_code = ?, duration_ms = ?, environment = ?, finished_at = now(), updated_at = now()
              WHERE id = ? AND state = 'running'`,
-            [state, line, exit_code == null ? null : Number(exit_code), elapsed, id],
+            [state, line, exit_code == null ? null : Number(exit_code), elapsed, ranOnText, id],
         );
         const checkState = state === 'success' ? 'success' : state === 'error' ? 'error' : 'failure';
         if (repo) {
@@ -380,7 +416,7 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
                 context: settings.context || CONTEXT, state: checkState, description: line, target_url: runUrl(repo, id),
             }, 'svc:forge-runner').catch((err) => log.warn('[OpenVibe.Git] CI status:', err.message));
         }
-        return { ok: true, run: rowToRun({ ...row, state, description: line, exit_code, duration_ms: elapsed, finished_at: new Date(now()).toISOString() }, { baseUrl: base(), owner: repo && repo.owner_username, name: repo && repo.name }) };
+        return { ok: true, run: rowToRun({ ...row, state, description: line, exit_code, duration_ms: elapsed, environment: ranOnText, finished_at: new Date(now()).toISOString() }, { baseUrl: base(), owner: repo && repo.owner_username, name: repo && repo.name }) };
     }
 
     /** Fail a run whose runner disappeared: one left running past its own limit plus a minute cannot still be alive. */
@@ -511,4 +547,4 @@ function createCi({ config, store, checks, git, github, repos, log = console, cl
     };
 }
 
-module.exports = { createCi, rowToRun, cleanSha, cleanBranch, STATES, CONTEXT };
+module.exports = { createCi, rowToRun, cleanSha, cleanBranch, cleanEnvironment, STATES, CONTEXT };

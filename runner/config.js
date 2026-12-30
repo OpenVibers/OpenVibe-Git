@@ -110,6 +110,9 @@ function loadConfig(env = process.env) {
         lastLook: raw.lastLook !== false,
         testPg: ['off', 'main', 'all'].includes(raw.testPg) ? raw.testPg : 'off',
         audit: raw.audit !== false,
+        // Ask each run's sandbox what it is (OS, Node, ffmpeg, Chrome: runner/environment.js) before the install; one
+        // short extra sandbox per run. Off unless set to true.
+        probeEnvironment: raw.probeEnvironment === true,
         // Host folders shown read-only in both phases (runner/sandbox.js safeRoBinds): the node shows /opt/google (Chrome).
         roBinds: Array.isArray(raw.roBinds) ? raw.roBinds.map(String).slice(0, 20) : [],
         // Installs kept between runs (runner/deps-cache.js) and the package managers' download caches. Both live on
