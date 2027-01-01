@@ -134,6 +134,9 @@
 .git-topics { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 8px 0 0; }
 .git-topics a { display: inline-flex; padding: 3px 10px; border-radius: 999px; background: var(--bg-input); color: var(--text-secondary); font-size: .76rem; }
 .git-forked { color: var(--text-muted); font-size: .82rem; margin-top: 6px; }
+.git-source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; overflow-wrap: anywhere; }
+.git-source svg { width: 13px; height: 13px; flex: 0 0 auto; }
+@media (pointer: coarse) { .git-source a { display: inline-flex; align-items: center; min-height: 44px; } }
 .git-repo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .git-inline { display: inline; }
 .git-inline .ovk-btn.is-on { border-color: var(--accent); color: var(--accent); }
@@ -176,7 +179,7 @@
 .git-ci.is-ok { color: var(--success-text); }
 .git-ci.is-bad { color: var(--danger-text); }
 .git-ci.is-warn { color: var(--warning-text); }
-.git-gh-cache, .git-gh-mirror { color: var(--text-muted); font-size: .76rem; }
+.git-gh-cache { color: var(--text-muted); font-size: .76rem; }
 
 .git-langbar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--bg-input); }
 .git-langbar span { display: block; height: 100%; }
