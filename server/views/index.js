@@ -10,6 +10,7 @@ const kit = require('openvibe-shared/kit');
 const { esc, bytes, ago, date, initials, plural, spark, languageBar } = require('../render/html');
 const { highlight, resolveLanguage } = require('../render/highlight');
 const { renderMarkdown } = require('../render/markdown');
+const { parseGithubUrl } = require('../github');
 
 const icon = (name) => kit.icon(name);
 const qs = (o) => {
@@ -154,18 +155,41 @@ function repoHead({ row, viewer, starred, watching, forkOf, machines = null, clo
         ? `<form method="post" action="${base}/watch" class="git-inline"><button class="ovk-btn ovk-btn--ghost${watching ? ' is-on' : ''}" type="submit" aria-pressed="${watching ? 'true' : 'false'}">${icon('bell')} Watch <b>${row.watchers}</b></button></form>`
         : `<span class="ovk-btn ovk-btn--ghost is-off">${icon('bell')} Watch <b>${row.watchers}</b></span>`;
     const retired = retiredRepo(row);
+    const mirror = Boolean(row.mirror_url);
     return `<header class="git-repo-head">
-  <p class="git-crumb"><a href="/">Repositories</a> ${icon('chevron')} <a href="/${esc(row.owner_username)}">${esc(row.owner_username)}</a> ${icon('chevron')} <b>${esc(row.name)}</b>${retired ? ' <span class="git-chip git-chip--retired">retired</span>' : ''}${row.visibility === 'private' ? ' <span class="git-chip git-chip--private">private</span>' : ''}${row.official ? ' <span class="git-chip">official</span>' : ''}</p>
+  <p class="git-crumb"><a href="/">Repositories</a> ${icon('chevron')} <a href="/${esc(row.owner_username)}">${esc(row.owner_username)}</a> ${icon('chevron')} <b>${esc(row.name)}</b>${retired ? ' <span class="git-chip git-chip--retired">retired</span>' : ''}${row.visibility === 'private' ? ' <span class="git-chip git-chip--private">private</span>' : ''}${row.official ? ` <span class="git-chip">${mirror ? 'official mirror' : 'official'}</span>` : mirror ? ' <span class="git-chip">mirror</span>' : ''}</p>
   <div class="git-repo-title">
     <div><h1>${esc(row.owner_username)}<span>/</span>${esc(row.name)}</h1>
     <p class="git-desc">${esc(retired ? retired.text : (row.description || 'No description yet.'))}${retired ? ` <a href="${retired.href}">${retired.label}</a>` : ''}</p>
     ${row.topics && row.topics.length ? `<ul class="git-topics">${row.topics.map((t) => `<li><a href="/explore?q=${encodeURIComponent(t)}">${esc(t)}</a></li>`).join('')}</ul>` : ''}
     ${forkOf ? `<p class="git-forked">Forked from <a href="/${esc(forkOf)}">${esc(forkOf)}</a>.</p>` : ''}
+    ${mirrorSource(row)}
     </div>
     <div class="git-repo-actions">${starAction}${watchAction}${signedIn ? `<form method="post" action="${base}/fork" class="git-inline"><button class="ovk-btn ovk-btn--ghost" type="submit">${icon('forward')} Fork <b>${row.forks}</b></button></form>` : `<a class="ovk-btn ovk-btn--ghost" href="/auth/login?next=${encodeURIComponent(base)}" title="Sign in to fork this repository">${icon('forward')} Sign in to fork <b>${row.forks}</b></a>`}</div>
   </div>
   ${getIt(row, signedIn, machines, cloneRequest)}
 </header>`;
+}
+
+/**
+ * A mirror says, to everyone who may see it, what it is a copy of and when it last matched: the GitHub repository its
+ * sync fetches (from mirror_url, the address git reads, so it never depends on the GitHub card, which a refused or
+ * slow GitHub leaves out) and the last sync that worked. A failed sync keeps the older copy and says so, without the
+ * error text (that stays in the owner's log). A mirror is never shown as the original.
+ */
+function mirrorSource(row) {
+    if (!row.mirror_url) return '';
+    const src = parseGithubUrl(row.mirror_url);
+    const from = src
+        ? `<a href="https://github.com/${esc(src.full_name)}" rel="noopener">github.com/${esc(src.full_name)}</a>, the original`
+        : 'a repository elsewhere';
+    const last = row.mirror_last_synced_at ? new Date(row.mirror_last_synced_at) : null;
+    const when = last && Number.isFinite(last.getTime()) ? `<time datetime="${esc(last.toISOString())}">${esc(ago(last.toISOString()))}</time>` : null;
+    let sync;
+    if (row.mirror_state === 'error') sync = when ? `The last sync failed; this copy is from ${when}.` : 'Not copied yet: the last sync failed.';
+    else if (!when) sync = 'Not copied yet.';
+    else sync = `Synced ${when}${row.mirror_state === 'syncing' ? ', syncing again now' : ''}.`;
+    return `<p class="git-forked git-source" data-mirror-source>${icon('globe')} Copy of ${from}. ${sync}</p>`;
 }
 
 /** One plain button per online Link computer; the offline ones say since when, and nothing is sent to them. */
@@ -239,7 +263,6 @@ function githubCard(card, row) {
   <p class="git-gh-title" id="git-gh-h">${icon('globe')} On GitHub <a href="${esc(card.html_url)}" rel="noopener">${esc(card.full_name)} ${icon('open')}</a></p>
   <ul><li><b>${card.stars.toLocaleString('en-GB')}</b><span>stars</span></li><li><b>${card.open_issues}</b><span>open issues</span></li><li><b>${card.open_pull_requests}</b><span>open pull requests</span></li><li><b class="git-ci ${ci[1]}">${ci[0]}</b><span>last CI</span></li></ul>
   <p class="git-gh-cache">Read ${esc(ago(card.fetched_at))}, kept for ten minutes.</p>
-  ${row.mirror ? `<p class="git-gh-mirror">Mirror synced ${esc(ago(row.mirror.last_synced_at))}.</p>` : ''}
 </aside>`;
 }
 

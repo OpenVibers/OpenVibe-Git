@@ -30,6 +30,7 @@ const { renderMarkdown } = require('../render/markdown');
 const { validRef, validPath } = require('../git/refs');
 const { browseCorrection, browseLocation } = require('./browse-address');
 const { serveArchive } = require('../archive');
+const { parseGithubUrl } = require('../github');
 
 function createPageRoutes(ctx) {
     const { config, repos, git, github, mirrors, insights, store, relay, archive, ci, log } = ctx;
@@ -57,6 +58,10 @@ function createPageRoutes(ctx) {
         if (!row || !repos.canView(row, viewer(req))) { page(req, res, views.notFound(), { status: 404, title: 'Not found' }); return null; }
         return row;
     }
+    const mirrorOf = (row) => {
+        const src = row.mirror_url ? parseGithubUrl(row.mirror_url) : null;
+        return src ? `https://github.com/${src.full_name}` : null;
+    };
     const meta = (req, row, { title, description, index = true } = {}) => ({
         title: title || `${row.owner_username}/${row.name}`,
         description: description || row.description || `${row.owner_username}/${row.name} on OpenVibe Git.`,
@@ -64,7 +69,8 @@ function createPageRoutes(ctx) {
         jsonLd: [{
             '@context': 'https://schema.org', '@type': 'SoftwareSourceCode',
             name: `${row.owner_username}/${row.name}`, description: row.description || undefined,
-            codeRepository: `${config.baseUrl.replace(/\/+$/, '')}/${row.owner_username}/${row.name}`,
+            // A mirror's code lives on GitHub: name that as the repository, and this page as a copy of it.
+            codeRepository: mirrorOf(row) || `${config.baseUrl.replace(/\/+$/, '')}/${row.owner_username}/${row.name}`,
             programmingLanguage: row.language || undefined,
         }],
     });
