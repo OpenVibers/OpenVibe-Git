@@ -64,10 +64,12 @@ function list(r, kind, items) {
 ${rows ? `<ul class="git-review-list">${rows}</ul>` : kit.empty({ icon: kind === 'change' ? 'code' : 'chat', title: `No ${kind === 'change' ? 'changes' : 'issues'} yet`, text: kind === 'change' ? 'Push a branch, then open a change to ask for it to be merged.' : 'Report a problem or suggest something for this repository.', action: { href: `${base(r)}/${path}/new`, label: `Open ${kind === 'change' ? 'a change' : 'an issue'}`, icon: 'plus' } })}`, path);
 }
 
-function form(r, kind) {
+function form(r, kind, query = {}) {
+    // The link from a task only pre-fills the editable fields; it does not open a change.
+    const initialRef = (value, fallback = '') => typeof value === 'string' && value.length <= 256 && value.trim() ? value : fallback;
     const path = kind === 'change' ? 'changes' : 'issues';
     return wrap(r, `New ${kind}`, `<form class="git-card git-review-form" method="post" action="${base(r)}/${path}">${field('title', 'Title')}
-${kind === 'change' ? `<div class="git-field-row">${field('head_ref', 'From branch')}<span class="git-arrow" aria-hidden="true">→</span>${field('base_ref', 'Into branch', r.default_branch)}</div>${field('source_repo', 'From repository', `${r.owner_username}/${r.name}`)}` : ''}
+${kind === 'change' ? `<div class="git-field-row">${field('head_ref', 'From branch', initialRef(query.head_ref))}<span class="git-arrow" aria-hidden="true">→</span>${field('base_ref', 'Into branch', initialRef(query.base_ref, r.default_branch))}</div>${field('source_repo', 'From repository', `${r.owner_username}/${r.name}`)}` : ''}
 <label class="git-field"><span>Description</span><textarea name="body" rows="6"></textarea></label><div class="git-form-go">${submit(`Open ${kind}`)}</div></form>`, path);
 }
 
