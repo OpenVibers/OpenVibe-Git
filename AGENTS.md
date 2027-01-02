@@ -58,7 +58,7 @@ No build step: server-rendered pages; assets [public/css/git.css](public/css/git
   [deploy/systemd-user/openvibe-git-ci.service](deploy/systemd-user/openvibe-git-ci.service).
 - **Link relay:** [server/http/link.js](server/http/link.js), [server/link-relay.js](server/link-relay.js).
 - **HTTP/render:** [server/http/pages.js](server/http/pages.js), [server/http/identity.js](server/http/identity.js),
-  [server/render/](server/render/) (`layout.js`, `html.js`, `markdown.js`, `highlight.js`).
+  [server/render/](server/render/) (`layout.js`, `html.js`, `markdown.js`, `code.js`: code in colour by openvibe-shared/ov-code; no highlight.js).
 - **Database:** [server/db.js](server/db.js) and [migrations/](migrations/): `git_repos`, `git_tokens`, `git_views`,
   `git_clones`, `git_stars`, `git_watches`, `git_events`, `git_changes`, `git_change_reviews`,
   `git_change_comments`, `git_change_summaries`, `git_issues`, `git_releases`, `git_commit_statuses`,
@@ -121,7 +121,7 @@ GitHub webhook, `/api/health`, `/api/ready`, `/release.json`, `/metrics`.
   supersedes; install phase network only through the allowlisted proxy (`registry.npmjs.org`, `codeload.github.com`),
   test phase `--network=none`; the verdict is `forge/test` and the GitHub copy is best effort. Never turn a GitHub
   workflow off from here.
-- CSP: add origins to `helmet` in [server/app.js](server/app.js); highlighted code is escaped, never raw source HTML.
+- CSP: add origins to `helmet` in [server/app.js](server/app.js); coloured code (ov-code) is escaped, never raw source HTML.
 - Phone first: pages fit 390 px; no Font Awesome (shared glyphs); a diff/table may scroll in its own box, never the
   page.
 - "Calm reduces, only Off removes": hiding a fork/notification reduces; only an explicit delete/ref deletion removes.
