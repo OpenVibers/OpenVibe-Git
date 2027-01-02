@@ -70,17 +70,23 @@
         setTimeout(tick, 600);
     }
 
+    // Side by side is a choice, kept on this device; the page shows it only from 1100 px (git.css), one column below.
+    const DIFF_VIEW = 'git-diff-view';
+    const showDiff = (wrap, split) => {
+        wrap.toggleAttribute('data-split', split);
+        const toggle = wrap.querySelector('[data-git-diff-toggle]');
+        if (toggle) toggle.setAttribute('aria-pressed', String(split));
+    };
+    let splitChosen = false;
+    try { splitChosen = localStorage.getItem(DIFF_VIEW) === 'split'; } catch { /* no storage: one column */ }
+    if (splitChosen) document.querySelectorAll('[data-git-diff]').forEach((wrap) => showDiff(wrap, true));
     document.addEventListener('click', (event) => {
         const toggle = event.target.closest('[data-git-diff-toggle]');
         if (!toggle) return;
         const wrap = toggle.closest('[data-git-diff]');
-        const unified = wrap.querySelector('.git-diff-unified');
-        const split = wrap.querySelector('.git-diff-split');
-        if (!split) return;
-        const showSplit = split.hasAttribute('hidden');
-        split.toggleAttribute('hidden', !showSplit);
-        unified.toggleAttribute('hidden', showSplit);
-        toggle.textContent = showSplit ? 'Unified view' : 'Split view';
+        const split = !wrap.hasAttribute('data-split');
+        showDiff(wrap, split);
+        try { if (split) localStorage.setItem(DIFF_VIEW, 'split'); else localStorage.removeItem(DIFF_VIEW); } catch { /* kept for this page only */ }
     });
 
     document.addEventListener('click', (event) => {

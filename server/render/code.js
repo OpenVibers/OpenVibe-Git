@@ -83,10 +83,96 @@ function colourDiff(rows) {
     return html;
 }
 
+// ── A changed line beside the one it replaced (the way openvibe-publishing's ':::change' pairs them, #593) ──
+const WORD = /\s+|[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
+const LONG = 2000;   // a longer line (minified code) is the change as a whole
+
+/** The longest run two lists of words keep, as ops [kind, text]: '=' kept, '-' only in a, '+' only in b; null past the budget. */
+function wordOps(a, b, budget) {
+    let s = 0, e = 0;
+    while (s < a.length && s < b.length && a[s] === b[s]) s++;
+    while (e < a.length - s && e < b.length - s && a[a.length - 1 - e] === b[b.length - 1 - e]) e++;
+    const x = a.slice(s, a.length - e), y = b.slice(s, b.length - e), w = y.length + 1;
+    if ((x.length + 1) * w > budget.cells) return null;
+    budget.cells -= (x.length + 1) * w;
+    const L = new Uint16Array((x.length + 1) * w);
+    for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) L[i * w + j] = x[i] === y[j] ? L[(i + 1) * w + j + 1] + 1 : Math.max(L[(i + 1) * w + j], L[i * w + j + 1]);
+    const ops = a.slice(0, s).map((t) => ['=', t]);
+    let i = 0, j = 0;
+    while (i < x.length || j < y.length) {
+        if (i < x.length && j < y.length && x[i] === y[j]) { ops.push(['=', x[i++]]); j++; } else if (j < y.length && (i === x.length || L[i * w + j + 1] >= L[(i + 1) * w + j])) ops.push(['+', y[j++]]); else ops.push(['-', x[i++]]);
+    }
+    return ops.concat(a.slice(a.length - e).map((t) => ['=', t]));
+}
+
+/**
+ * A removed line and an added one: the words that differ, as [from, to] places in each ([old ranges, new ranges]), or
+ * null when too little stayed (then the whole line is the change). A place is a UTF-16 unit, so an emoji counts two.
+ */
+function wordsBetween(was, now, budget = { cells: 4e6 }) {
+    was = String(was).replace(/\r/g, ''); now = String(now).replace(/\r/g, '');
+    if (was.length > LONG || now.length > LONG) return null;
+    const ops = wordOps(was.match(WORD) || [], now.match(WORD) || [], budget), bare = (t) => t.replace(/\s+/g, '').length;
+    if (!ops) return null;
+    const kept = ops.reduce((n, [k, t]) => n + (k === '=' ? bare(t) : 0), 0);
+    if (kept < 0.4 * Math.max(bare(was), bare(now))) return null;
+    const at = { '-': 0, '+': 0 }, put = { '-': [], '+': [] }, line = { '-': was, '+': now };
+    for (const [k, t] of ops) {
+        for (const side of k === '=' ? ['-', '+'] : [k]) {
+            const from = at[side] + t.length - t.trimStart().length, to = at[side] + t.trimEnd().length, list = put[side], last = list[list.length - 1];
+            // Words changed with only spaces between them are one mark.
+            if (k !== '=' && to > from) { if (last && !line[side].slice(last[1], from).trim()) last[1] = to; else list.push([from, to]); }
+            at[side] += t.length;
+        }
+    }
+    return [put['-'], put['+']];
+}
+
+/**
+ * A diff's rows ({ side, text } as diffLines reads them) → for each row null, or { pair, marks }: each removed line is
+ * paired, in order, with the first added line close enough to it, looking a few lines on; marks are the words that
+ * changed in it. Pairing stops when the budget of work is spent, so a large diff is never slow: its lines stay whole.
+ */
+function pairs(rows, budget = { cells: 4e6 }) {
+    const out = rows.map(() => null);
+    let gone = [], come = [];
+    const flush = () => {
+        let j = 0;
+        for (const g of gone) {
+            for (let k = j; k < Math.min(come.length, j + 8); k++) {
+                const m = wordsBetween(rows[g].text, rows[come[k]].text, budget);
+                if (m) { out[g] = { pair: come[k], marks: m[0] }; out[come[k]] = { pair: g, marks: m[1] }; j = k + 1; break; }
+            }
+        }
+        gone = []; come = [];
+    };
+    rows.forEach((r, i) => {
+        if (r.side === 'old') { if (come.length) flush(); gone.push(i); } else if (r.side === 'new') come.push(i); else flush();
+    });
+    flush();
+    return out;
+}
+
+/** The words of a coloured line in <mark>, by their places in its text, over the coloured pieces they cross. */
+function markWords(inner, ranges, cls) {
+    if (!ranges || !ranges.length) return inner;
+    const on = `<mark class="${cls}">`;
+    let at = 0, r = 0, open = false, out = '';
+    const step = () => { while (r < ranges.length && (open ? ranges[r][1] : ranges[r][0]) === at) { out += open ? '</mark>' : on; if (open) r++; open = !open; } };
+    for (const part of String(inner).split(/(<[^>]*>|&#?\w{1,8};)/)) {
+        if (!part) continue;
+        if (part[0] === '<') { out += open ? `</mark>${part}${on}` : part; continue; }
+        const entity = part[0] === '&' && part.length > 1;
+        for (const unit of entity ? [part] : part) { step(); out += unit; at += entity ? 1 : unit.length; }   // an emoji is two places
+    }
+    step();
+    return (open ? `${out}</mark>` : out).split(`${on}</mark>`).join('');
+}
+
 /** A fenced block in Markdown: ov-code's frame (language, Copy, Wrap, line numbers from 7 lines). */
 const fence = (code, lang) => OVCode.block(code, { lang });
 
 /** True when a page's HTML has ov-code's marks, so the layout links its look. */
 const hasCode = (html) => /\bclass="[^"]*\b(?:ovcd|tk-[a-z]+)\b/.test(String(html || ''));
 
-module.exports = { langOf, languageName, lines, diffLines, diffRowsOf, colourDiff, fence, hasCode };
+module.exports = { langOf, languageName, lines, diffLines, diffRowsOf, colourDiff, wordsBetween, pairs, markWords, fence, hasCode };
