@@ -239,13 +239,13 @@
 .git-file-head { display: grid; gap: 8px; }
 .git-file-meta { color: var(--text-muted); font-size: .84rem; overflow-wrap: anywhere; }
 /* Code wears openvibe-shared's ov-code: its ground, its ink and its kinds (tk-*), measured at 4.5:1 in every theme. A box
-   here is an .ovc for its colours; these rules only fit it to this page (no margin, its own scroll, the page's size). */
-.git .ovc:not(figure) { margin: 0; overflow: auto; font-size: inherit; line-height: inherit; }
+   here is an .ovcd for its colours; these rules only fit it to this page (no margin, its own scroll, the page's size). */
+.git .ovcd:not(figure) { margin: 0; overflow: auto; font-size: inherit; line-height: inherit; }
 .git-code { border-radius: 12px; }
 .git-code-table { border-collapse: collapse; width: 100%; font-size: .84rem; line-height: 1.55; }
-.git-ln { width: 1%; text-align: right; padding: 0 10px; color: var(--ovc-muted); user-select: none; vertical-align: top; background: color-mix(in srgb, var(--ovc-text) 4%, transparent); border-right: 1px solid var(--ovc-line); }
+.git-ln { width: 1%; text-align: right; padding: 0 10px; color: var(--ovcd-muted); user-select: none; vertical-align: top; background: color-mix(in srgb, var(--ovcd-text) 4%, transparent); border-right: 1px solid var(--ovcd-line); }
 .git-ln a { display: block; padding: 0 4px; min-width: 34px; color: inherit; }
-.git-ln a:hover { color: var(--ovc-text); }
+.git-ln a:hover { color: var(--ovcd-text); }
 .git-code-line { padding: 0 12px; white-space: pre; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .git-code-table tr[id] { scroll-margin-top: 30vh; }
 .git-code-table tr:target { background: color-mix(in srgb, var(--accent) 24%, transparent); }
@@ -268,15 +268,15 @@
 .git-diff-head h2 { font-size: 1rem; }
 .git .git-diff-unified pre { padding: 10px 0; border-radius: 10px; font-size: .8rem; line-height: 1.5; }
 .git-diff-line { display: flex; gap: 8px; padding: 0 10px; white-space: pre; min-width: max-content; }
-.git-diff-sign { width: 1ch; color: var(--ovc-muted); flex: 0 0 1ch; user-select: none; }
-.git-diff-line.is-add, .git-diff-cell.is-add, .git-diff-add { background: color-mix(in srgb, var(--ovc-good) 14%, transparent); }
-.git-diff-line.is-del, .git-diff-cell.is-del, .git-diff-remove { background: color-mix(in srgb, var(--ovc-bad) 14%, transparent); }
-.git-diff-line.is-hunk, .git-diff-cell.is-hunk, .git-diff-hunk { color: var(--ovc-info); background: color-mix(in srgb, var(--ovc-text) 4%, transparent); }
-.git-diff-line.is-meta, .git-diff-cell.is-meta, .git-diff-meta { color: var(--ovc-muted); }
+.git-diff-sign { width: 1ch; color: var(--ovcd-muted); flex: 0 0 1ch; user-select: none; }
+.git-diff-line.is-add, .git-diff-cell.is-add, .git-diff-add { background: color-mix(in srgb, var(--ovcd-good) 14%, transparent); }
+.git-diff-line.is-del, .git-diff-cell.is-del, .git-diff-remove { background: color-mix(in srgb, var(--ovcd-bad) 14%, transparent); }
+.git-diff-line.is-hunk, .git-diff-cell.is-hunk, .git-diff-hunk { color: var(--ovcd-info); background: color-mix(in srgb, var(--ovcd-text) 4%, transparent); }
+.git-diff-line.is-meta, .git-diff-cell.is-meta, .git-diff-meta { color: var(--ovcd-muted); }
 .git .git-diff-split { border-radius: 10px; font-size: .78rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; line-height: 1.5; }
 .git-diff-split[hidden] { display: none; }
 .git-diff-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); min-width: 620px; }
-.git-diff-cell { padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; border-left: 1px solid var(--ovc-line); min-height: 1.5em; }
+.git-diff-cell { padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; border-left: 1px solid var(--ovcd-line); min-height: 1.5em; }
 .git-diff-cell:first-child { border-left: 0; }
 
 /* ── Branches, tags, releases, people ─────────────────── */
@@ -489,7 +489,7 @@
 .git .git-unified { font-size: 12.5px; min-width: 0; padding: 4px 0; }
 .git-review-file > .git-unified { border: 0; border-radius: 0; }
 .git-review .git-diff-line { min-width: 0; white-space: normal; gap: 0; padding: 0; display: grid; grid-template-columns: 3.2em 3.2em minmax(0, 1fr); line-height: 1.65; }
-.git-review .git-diff-line > span { text-align: right; padding-right: 10px; color: var(--ovc-muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; user-select: none; }
+.git-review .git-diff-line > span { text-align: right; padding-right: 10px; color: var(--ovcd-muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; user-select: none; }
 .git-diff-line code, .git-blame-line code { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; padding-right: 12px; }
 .git-inline { margin: 6px 12px 8px 6.4em; display: grid; gap: 8px; }
 .git-inline-c { padding: 10px 12px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 10px; background: var(--bg-primary); color: var(--text-primary); font-family: var(--font-body, inherit); font-size: .9rem; }
@@ -524,8 +524,8 @@
 .git-results li { padding: 10px 14px; border-top: 1px solid var(--border); min-width: 0; }
 .git-results li:first-child { border-top: 0; }
 .git-result-at { display: inline-flex; gap: 2px; font-size: .85rem; font-weight: 600; }
-.git .git-review-results.ovc { margin: 4px 0 0; padding: 6px 10px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .82rem; }
-.git-blame-line > span { color: var(--ovc-muted); }
+.git .git-review-results.ovcd { margin: 4px 0 0; padding: 6px 10px; border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .82rem; }
+.git-blame-line > span { color: var(--ovcd-muted); }
 /* A commit's address in blame and a hit's place in search are links in a line, not cards. */
 .git-card .git-blame-line > a, .git-card a.git-result-at { display: inline-flex; height: auto; padding: 0; border: 0; border-radius: 0; background: none; }
 .git-blame-line { display: grid; grid-template-columns: max-content 8em 3em minmax(0, 1fr); gap: 8px; padding: 0 12px; line-height: 1.6; }

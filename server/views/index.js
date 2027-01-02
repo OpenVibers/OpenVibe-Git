@@ -384,7 +384,7 @@ function filePage({ row, ref, path: filePath, blob, crumbs = [], plain = false }
         const coloured = code.lines(lines, lang);
         const toggle = /\.(md|markdown)$/i.test(filePath)
             ? `<nav class="git-view git-view--bar" aria-label="View"><a href="${base}/blob${qs({ ref, path: filePath })}">${icon('book')} Preview</a><a aria-current="page" href="${base}/blob${qs({ ref, path: filePath, plain: '1' })}">${icon('code')} Code</a></nav>` : '';
-        body = `${toggle}<div class="git-code ovc" data-lang="${esc(lang)}"><table class="git-code-table"><tbody>${coloured.map((html, i) => {
+        body = `${toggle}<div class="git-code ovcd" data-lang="${esc(lang)}"><table class="git-code-table"><tbody>${coloured.map((html, i) => {
             const n = i + 1;
             return `<tr id="L${n}"><td class="git-ln"><a href="#L${n}" aria-label="Line ${n}">${n}</a></td><td class="git-code-line">${html || ' '}</td></tr>`;
         }).join('')}</tbody></table></div>`;
@@ -419,7 +419,7 @@ function diffRows(diff) {
     const rows = code.diffRowsOf(diff), html = code.colourDiff(rows);
     return rows.map((r, i) => {
         if (!r.side) return { kind: r.line.startsWith('@@') ? 'is-hunk' : 'is-meta', side: null, sign: '', html: esc(r.line) };
-        return { kind: r.side === 'new' ? 'is-add' : r.side === 'old' ? 'is-del' : '', side: r.side, sign: esc(r.line[0] || ' '), html: html[i] };
+        return { kind: r.side === 'new' ? 'is-add' : r.side === 'old' ? 'is-del' : '', side: r.side, sign: esc(r.line[0] || ' '), html: html[i], was: html.old[i] };
     });
 }
 
@@ -428,8 +428,8 @@ function commitPage({ row, commit, diff = true }) {
     const rows = diff && commit.diff ? diffRows(commit.diff) : [];
     const unified = rows.map((r) => `<div class="git-diff-line ${r.kind}"><span class="git-diff-sign">${r.sign || ' '}</span><span>${r.html}</span></div>`).join('');
     // Side by side: the old file on the left, the new one on the right; an unchanged line stands on both.
-    const cell = (r, on) => (!r.side || r.side === 'both' || r.side === on ? `${r.sign}${r.html}` : '');
-    const split = rows.length ? `<div class="git-diff-split ovc" hidden>${rows.map((r) => `<div class="git-diff-row"><div class="git-diff-cell git-diff-left ${r.kind}">${cell(r, 'old')}</div><div class="git-diff-cell git-diff-right ${r.kind}">${cell(r, 'new')}</div></div>`).join('')}</div>` : '';
+    const cell = (r, on) => (!r.side || r.side === 'both' || r.side === on ? `${r.sign}${on === 'old' && r.side === 'both' ? r.was : r.html}` : '');
+    const split = rows.length ? `<div class="git-diff-split ovcd" hidden>${rows.map((r) => `<div class="git-diff-row"><div class="git-diff-cell git-diff-left ${r.kind}">${cell(r, 'old')}</div><div class="git-diff-cell git-diff-right ${r.kind}">${cell(r, 'new')}</div></div>`).join('')}</div>` : '';
     return `<div class="git-commit">
 <header class="git-commit-head">
   <p class="git-crumb"><a href="${base}">${esc(row.owner_username)}/${esc(row.name)}</a> ${icon('chevron')} <a href="${base}/commits">Commits</a></p>
@@ -437,7 +437,7 @@ function commitPage({ row, commit, diff = true }) {
   <p class="git-commit-meta"><span class="git-avatar git-avatar--sm">${esc(initials(commit.author.name))}</span> <b>${esc(commit.author.name)}</b> committed ${esc(ago(commit.date))} · <code>${esc(commit.sha.slice(0, 10))}</code>${commit.stats ? ` · ${plural(commit.stats.files, 'file')}, <span class="git-add">+${commit.stats.additions}</span> <span class="git-del">−${commit.stats.deletions}</span>` : ''}</p>
   ${(commit.message || '').split('\n').slice(1).join('\n').trim() ? `<pre class="git-commit-message">${esc(commit.message.split('\n').slice(1).join('\n').trim())}</pre>` : ''}
 </header>
-${diff && commit.diff ? `<div class="git-diff" data-git-diff><div class="git-diff-head"><h2>Changes</h2><button class="ovk-btn ovk-btn--ghost ovk-btn--small" type="button" data-git-diff-toggle>Split view</button></div><div class="git-diff-unified"><pre class="ovc">${unified}</pre></div>${split}</div>` : '<p class="git-empty">This commit has no diff to show.</p>'}
+${diff && commit.diff ? `<div class="git-diff" data-git-diff><div class="git-diff-head"><h2>Changes</h2><button class="ovk-btn ovk-btn--ghost ovk-btn--small" type="button" data-git-diff-toggle>Split view</button></div><div class="git-diff-unified"><pre class="ovcd">${unified}</pre></div>${split}</div>` : '<p class="git-empty">This commit has no diff to show.</p>'}
 </div>`;
 }
 

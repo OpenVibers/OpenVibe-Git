@@ -14,10 +14,10 @@ const { fence } = require('./code');
  */
 function renderMarkdown(source, options = {}) {
     const codes = [], key = crypto.randomBytes(8).toString('hex');
-    const highlight = (code, lang) => { codes.push([code, lang]); return { html: `ovc${key}n${codes.length - 1}`, language: 'text' }; };
+    const highlight = (code, lang) => { codes.push([code, lang]); return { html: `ovcd${key}n${codes.length - 1}`, language: 'text' }; };
     const html = render(source, { ...options, highlight });
     if (!codes.length) return html;
-    const at = new RegExp(`<pre class="md-code"><code class="hljs language-text">ovc${key}n(\\d+)</code></pre>`, 'g');
+    const at = new RegExp(`<pre class="md-code"><code class="hljs language-text">ovcd${key}n(\\d+)</code></pre>`, 'g');
     return html.replace(at, (_, n) => fence(codes[n][0], codes[n][1]));
 }
 

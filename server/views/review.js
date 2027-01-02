@@ -49,7 +49,7 @@ function diff(d, comments = []) {
             return `<div class="git-diff-line git-diff-${l.kind}" id="file-${i}-line-${j}"><span>${l.old_line || ''}</span><span>${l.new_line || ''}</span><code>${SIDE[l.kind] ? `${esc(l.text[0])}${coloured[j]}` : esc(l.text)}</code></div>${here.length ? thread(here) : ''}`;
         }).join('');
         return `<article class="git-review-file" id="file-${i}"><header class="git-file-head">${ic('code')}<h3>${esc(f.path)}</h3><span class="git-delta"><b class="is-add">+${f.added}</b><b class="is-del">−${f.removed}</b></span></header>
-${f.binary ? '<p class="git-muted git-file-note">Binary file changed</p>' : `<div class="git-unified ovc" aria-label="Unified diff of ${esc(f.path)}">${lines}</div>`}</article>`;
+${f.binary ? '<p class="git-muted git-file-note">Binary file changed</p>' : `<div class="git-unified ovcd" aria-label="Unified diff of ${esc(f.path)}">${lines}</div>`}</article>`;
     }).join('');
     return `<section class="git-files" aria-labelledby="git-files-h"><header class="git-sec-head"><h2 id="git-files-h">${plural(d.files.length, 'file')} changed</h2><span class="git-delta"><b class="is-add">+${d.added}</b><b class="is-del">−${d.removed}</b></span></header>
 ${d.files.length > 1 ? `<nav class="git-file-chips" aria-label="Files">${d.files.map((f, i) => `<a href="#file-${i}">${esc(f.path)}</a>`).join('')}</nav>` : ''}${files}</section>`;
@@ -125,7 +125,7 @@ function search(r, out, q) {
         const m = /^([^:]+):(\d+):(.*)$/s.exec(String(x));
         if (!m) return `<li><pre class="git-review-results">${esc(x)}</pre></li>`;
         const href = `${base(r)}/blob/${encodeURIComponent(r.default_branch)}/${m[1].split('/').map(encodeURIComponent).join('/')}#L${m[2]}`;
-        return `<li><a class="git-result-at" href="${href}"><code>${esc(m[1])}</code><span>:${m[2]}</span></a><pre class="git-review-results ovc">${code.lines([m[3]], code.langOf(m[1]))[0]}</pre></li>`;
+        return `<li><a class="git-result-at" href="${href}"><code>${esc(m[1])}</code><span>:${m[2]}</span></a><pre class="git-review-results ovcd">${code.lines([m[3]], code.langOf(m[1]))[0]}</pre></li>`;
     };
     return wrap(r, 'Search code', `<form class="git-codesearch" method="get" role="search">${ic('code')}<label class="git-sr" for="git-q">Search the default branch</label><input id="git-q" name="q" value="${esc(q)}" placeholder="Search the default branch" required>${submit('Search')}</form>
 ${out ? `<section aria-labelledby="git-results-h"><h2 id="git-results-h">${plural(out.results.length, 'result')}${out.truncated ? ' · more matches left out' : ''}</h2><ul class="git-card git-results">${out.results.map(row).join('') || '<li class="git-muted">Nothing matches.</li>'}</ul></section>` : ''}`, 'search');
@@ -133,7 +133,7 @@ ${out ? `<section aria-labelledby="git-results-h"><h2 id="git-results-h">${plura
 
 function blame(r, out) {
     const coloured = code.lines(out.lines.map((l) => l.text), code.langOf(out.path));
-    return wrap(r, `Blame · ${out.path}`, `<div class="git-card git-unified ovc">${out.lines.map((l, i) => `<div class="git-blame-line"><a href="${base(r)}/commit/${esc(l.commit)}"><code>${esc(String(l.commit).slice(0, 8))}</code></a><span>${esc(l.author || '')}</span><span>${l.line}</span><code>${coloured[i]}</code></div>`).join('')}</div>`, 'code');
+    return wrap(r, `Blame · ${out.path}`, `<div class="git-card git-unified ovcd">${out.lines.map((l, i) => `<div class="git-blame-line"><a href="${base(r)}/commit/${esc(l.commit)}"><code>${esc(String(l.commit).slice(0, 8))}</code></a><span>${esc(l.author || '')}</span><span>${l.line}</span><code>${coloured[i]}</code></div>`).join('')}</div>`, 'code');
 }
 
 module.exports = { compare, list, form, change, issue, search, blame };

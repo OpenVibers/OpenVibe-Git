@@ -17,17 +17,23 @@ assert.ok(!fs.existsSync(path.join(ROOT, 'server/render/highlight.js')), 'the hi
 assert.ok(!/hljs-/.test(fs.readFileSync(path.join(ROOT, 'public/css/git.css'), 'utf8')), 'no second copy of code colours');
 
 // README code: ov-code's frame, escaped; a mark written in prose stays prose; a plain fence stays plain.
-const readme = md('```js\nconst a = "<script>x</script>";\n```\n\novc0n0 and `ovc` stay words.\n\n```\n<b>plain</b>\n```');
-assert.match(readme, /<figure class="ovc[^"]*" data-ovc data-lang="js"/);
+const readme = md('```js\nconst a = "<script>x</script>";\n```\n\novc0n0 and `ovcd` stay words.\n\n```\n<b>plain</b>\n```');
+assert.match(readme, /<figure class="ovcd[^"]*" data-ovcd data-lang="js"/);
 assert.match(readme, /<span class="tk-k">const<\/span>/);
 assert.ok(readme.includes('&lt;script&gt;x&lt;/script&gt;') && !readme.includes('<script>'), 'code is never markup');
-assert.match(readme, /<p>ovc0n0 and <code>ovc<\/code> stay words\.<\/p>/);
+assert.match(readme, /<p>ovc0n0 and <code>ovcd<\/code> stay words\.<\/p>/);
 assert.match(readme, /<pre class="md-code"><code[^>]*>&lt;b&gt;plain&lt;\/b&gt;<\/code><\/pre>/);
 
 // A diff: a removed SQL comment is a line of code, not git's "--- a/" head; each side keeps its colour over lines.
 const rows = code.diffRowsOf('diff --git a/q.sql b/q.sql\n--- a/q.sql\n+++ b/q.sql\n@@ -1,2 +1,2 @@\n select 1;\n--- gone\n+-- here\n');
 assert.deepStrictEqual(rows.map((r) => r.side), [null, null, null, null, 'both', 'old', 'new', null]);
 assert.deepStrictEqual(code.colourDiff(rows).slice(5, 7), ['<span class="tk-c">-- gone</span>', '<span class="tk-c">-- here</span>']);
+// An unchanged line reads as the file it stands in: under a comment that was opened above it, it is a comment on the old side only.
+{
+    const d = code.colourDiff(code.diffRowsOf(['diff --git a/piece.js b/piece.js', '--- a/piece.js', '+++ b/piece.js', '@@ -1,3 +1,3 @@', '-/* disabled', '+// enabled', ' const value = 42;', ' // */'].join('\n')));
+    assert.strictEqual(d.old[6], '<span class="tk-c">const value = 42;</span>', 'the old file had it in a comment');
+    assert.ok(d[6].includes('<span class="tk-k">const</span>'), 'the new one runs it');
+}
 assert.deepStrictEqual(code.lines(['x = `a', 'b`;\r'], 'js'), ['x <span class="tk-p">=</span> <span class="tk-s">`a</span>', '<span class="tk-s">b`</span><span class="tk-p">;</span>']);
 
 (async () => {
@@ -44,7 +50,7 @@ assert.deepStrictEqual(code.lines(['x = `a', 'b`;\r'], 'js'), ['x <span class="t
 
         const file = await t.get('/sam/colours/blob?ref=main&path=app.js');
         assert.equal(file.status, 200);
-        assert.match(file.text, /<div class="git-code ovc" data-lang="js">/);
+        assert.match(file.text, /<div class="git-code ovcd" data-lang="js">/);
         assert.match(file.text, /<tr id="L2"><td class="git-ln"><a href="#L2" aria-label="Line 2">2<\/a><\/td><td class="git-code-line"><span class="tk-k">function<\/span> <span class="tk-f">go<\/span>/);
         assert.ok(file.text.includes('&lt;img src=x onerror=alert(1)&gt;') && !file.text.includes('<img src=x'), 'a file is never markup');
         assert.match(file.text, /· JavaScript<\/p>/);
@@ -68,7 +74,7 @@ assert.deepStrictEqual(code.lines(['x = `a', 'b`;\r'], 'js'), ['x <span class="t
 
         const search = await t.get('/sam/colours/search?q=return');
         assert.equal(search.status, 200);
-        assert.match(search.text, /<pre class="git-review-results ovc">[^<]*<span class="tk-k">function<\/span>/);
+        assert.match(search.text, /<pre class="git-review-results ovcd">[^<]*<span class="tk-k">function<\/span>/);
 
         const home = await t.get('/');
         assert.equal(home.status, 200);
