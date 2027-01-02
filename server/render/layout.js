@@ -14,6 +14,7 @@ const rooms = require('openvibe-shared/rooms');
 const ovServe = require('openvibe-shared/serve');
 const cache = require('openvibe-shared/cache-policy');
 const { esc } = require('./html');
+const { hasCode } = require('./code');
 
 const NETWORK_URL = 'https://openvibe.network';
 const SITE_NAME = 'OpenVibe Git';
@@ -91,7 +92,8 @@ function layout(o) {
         head: `${appIcon.headTags({})}
 <link rel="stylesheet" href="${esc(ovServe.url('kit.css'))}">
 <link rel="stylesheet" href="${esc(ovServe.url('room.css'))}">
-<link rel="stylesheet" href="${esc(asset('css/git.css'))}">
+<link rel="stylesheet" href="${esc(asset('css/git.css'))}">${hasCode(o.body) ? `
+<link rel="stylesheet" href="${esc(ovServe.url('ov-code.css'))}">` : ''}
 <script src="${esc(asset('js/git.js'))}" defer></script>
 <script src="${esc(ovServe.url('kit-web.js'))}" defer></script>
 <meta name="ov-boost" content="git@${esc(RELEASE)}">`,

@@ -1,8 +1,8 @@
 'use strict';
-// Added, removed and code colours read on light themes (12-13, UI notes #916 #917, Bright: the machine card's green sign-in
-// line was --git-add #2f9e44 at 3.45:1, and code's property names kept the dark theme's pink #e06c75, 3.06:1). On a light
-// theme --git-add/--git-del are the darker pair, and every syntax colour has a light-theme value; each reads at 4.5:1 or
-// better on every built-in light theme's page, card and code block (--bg-primary, --bg-card, --bg-input).
+// Added and removed colours read on light themes (12-13, UI notes #916 #917, Bright: the machine card's green sign-in
+// line was --git-add #2f9e44 at 3.45:1). On a light theme --git-add/--git-del are the darker pair; each reads at 4.5:1 or
+// better on every built-in light theme's page, card and input (--bg-primary, --bg-card, --bg-input). Code's colours are
+// openvibe-shared/ov-code's since 2027-01-02, measured by its own test in every theme; this site keeps no copy of them.
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
@@ -10,10 +10,8 @@ const path = require('path');
 const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'git.css'), 'utf8');
 const light = /\[data-theme-mode="light"\] \.git \{ --git-add: (#[0-9a-f]{6}); --git-del: (#[0-9a-f]{6}); \}/.exec(css);
 assert.ok(light, 'a light theme has its own added and removed colours');
-for (const cls of ['hljs-property', 'hljs-template-variable', 'hljs-selector-class', 'hljs-variable', 'hljs-tag']) {
-    assert.ok(new RegExp(`\\[data-theme-mode="light"\\] \\.${cls}[ ,][^{]*\\{ color: #a40e26; \\}`).test(css) || new RegExp(`\\[data-theme-mode="light"\\] \\.${cls}, [^{]*\\{ color: #a40e26; \\}`).test(css), `.${cls} has a light-theme colour`);
-}
-const inks = { add: light[1], del: light[2], keyword: '#6639ba', title: '#0550ae', number: '#953800', property: '#a40e26' };
+assert.ok(!/hljs-|\.tk-[a-z]+ *\{[^}]*color: #/.test(css), 'no second copy of code colours');
+const inks = { add: light[1], del: light[2] };
 
 let themes = [];
 try { themes = require('openvibe-shared/builtin-themes').BUILTIN_THEMES || []; } catch { themes = []; }
@@ -36,4 +34,4 @@ for (const t of themes) {
     }
 }
 assert.deepStrictEqual(low, [], `light-theme colours under 4.5:1:\n${low.join('\n')}`);
-console.log(`light diff ink: added, removed and code colours read on light themes (${checked} pairs checked)`);
+console.log(`light diff ink: added and removed colours read on light themes (${checked} pairs checked)`);
