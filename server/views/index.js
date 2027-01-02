@@ -8,7 +8,7 @@
  */
 const kit = require('openvibe-shared/kit');
 const { esc, bytes, ago, date, initials, plural, spark, languageBar } = require('../render/html');
-const { highlight, resolveLanguage } = require('../render/highlight');
+const code = require('../render/code');
 const { renderMarkdown } = require('../render/markdown');
 const { parseGithubUrl } = require('../github');
 
@@ -367,7 +367,7 @@ ${repoHead({ row, viewer, starred, watching, forkOf, machines, cloneRequest })}
 // ── File, commits, commit ────────────────────────────────────
 function filePage({ row, ref, path: filePath, blob, crumbs = [], plain = false }) {
     const base = `/${row.owner_username}/${row.name}`;
-    const lang = resolveLanguage(filePath.split('.').pop());
+    const lang = code.langOf(filePath);
     const raw = `${base}/raw${qs({ ref, path: filePath })}`;
     const hist = `${base}/commits${qs({ ref, path: filePath })}`;
     let body;
@@ -381,19 +381,19 @@ function filePage({ row, ref, path: filePath, blob, crumbs = [], plain = false }
         body = `<section class="git-readme git-doc"><div class="git-readme-head"><nav class="git-view" aria-label="View"><a aria-current="page" href="${here}${qs({ ref, path: filePath })}">${icon('book')} Preview</a><a href="${here}${qs({ ref, path: filePath, plain: '1' })}">${icon('code')} Code</a></nav></div><div class="git-md">${renderMarkdown(blob.text || '')}</div></section>`;
     } else {
         const lines = String(blob.text || '').split('\n');
+        const coloured = code.lines(lines, lang);
         const toggle = /\.(md|markdown)$/i.test(filePath)
             ? `<nav class="git-view git-view--bar" aria-label="View"><a href="${base}/blob${qs({ ref, path: filePath })}">${icon('book')} Preview</a><a aria-current="page" href="${base}/blob${qs({ ref, path: filePath, plain: '1' })}">${icon('code')} Code</a></nav>` : '';
-        body = `${toggle}<div class="git-code"><table class="git-code-table"><tbody>${lines.map((line, i) => {
+        body = `${toggle}<div class="git-code ovc" data-lang="${esc(lang)}"><table class="git-code-table"><tbody>${coloured.map((html, i) => {
             const n = i + 1;
-            const h = highlight(line, lang);
-            return `<tr id="L${n}"><td class="git-ln"><a href="#L${n}" aria-label="Line ${n}">${n}</a></td><td class="git-code-line">${h.html || ' '}</td></tr>`;
+            return `<tr id="L${n}"><td class="git-ln"><a href="#L${n}" aria-label="Line ${n}">${n}</a></td><td class="git-code-line">${html || ' '}</td></tr>`;
         }).join('')}</tbody></table></div>`;
     }
     return `<div class="git-file">
 <header class="git-page-head git-file-head">
   <p class="git-crumb"><a href="${base}">${esc(row.full_name || `${row.owner_username}/${row.name}`)}</a> ${icon('chevron')} ${crumbs.map((c, i) => `${i ? icon('chevron') : ''}<a href="${base}/${i === crumbs.length - 1 ? 'blob' : 'tree'}${qs({ ref, path: c.path })}">${esc(c.name)}</a>`).join('')}</p>
   <h1>${esc(filePath.split('/').pop())}</h1>
-  <p class="git-file-meta"><span class="git-chip">${esc(ref)}</span> ${esc(blob.size != null ? bytes(blob.size) : '')} ${blob.text ? `· ${String(blob.text).split('\n').length} lines` : ''} · ${esc(lang)}</p>
+  <p class="git-file-meta"><span class="git-chip">${esc(ref)}</span> ${esc(blob.size != null ? bytes(blob.size) : '')} ${blob.text ? `· ${String(blob.text).split('\n').length} lines` : ''} · ${esc(code.languageName(lang))}</p>
   <div class="git-actions"><a class="ovk-btn ovk-btn--ghost" href="${raw}">${icon('download')} Raw</a><a class="ovk-btn ovk-btn--ghost" href="${hist}">${icon('clock')} History</a><a class="ovk-btn ovk-btn--ghost" href="${base}/blame/${encodeURIComponent(ref)}/${filePath.split('/').map(encodeURIComponent).join('/')}">Blame</a><a class="ovk-btn ovk-btn--ghost" href="${base}">${icon('back')} Repository</a></div>
 </header>
 ${body}
@@ -414,42 +414,30 @@ ${next ? `<a class="ovk-btn ovk-btn--ghost git-more" href="${base}/commits${qs({
 </div>`;
 }
 
+/** A commit's diff, coloured by each file's language: each row's kind, its sign and its text's HTML. */
 function diffRows(diff) {
-    return String(diff || '').split('\n').map((line) => {
-        let kind = '';
-        if (line.startsWith('+++') || line.startsWith('---')) kind = 'is-meta';
-        else if (line.startsWith('@@')) kind = 'is-hunk';
-        else if (line.startsWith('+')) kind = 'is-add';
-        else if (line.startsWith('-')) kind = 'is-del';
-        else if (line.startsWith('diff --git') || line.startsWith('index ')) kind = 'is-meta';
-        return { line, kind };
+    const rows = code.diffRowsOf(diff), html = code.colourDiff(rows);
+    return rows.map((r, i) => {
+        if (!r.side) return { kind: r.line.startsWith('@@') ? 'is-hunk' : 'is-meta', side: null, sign: '', html: esc(r.line) };
+        return { kind: r.side === 'new' ? 'is-add' : r.side === 'old' ? 'is-del' : '', side: r.side, sign: esc(r.line[0] || ' '), html: html[i] };
     });
-}
-
-/** Pair removed and added lines into two columns, contexts on both sides. */
-function splitRows(diff) {
-    const rows = [];
-    for (const item of diffRows(diff)) {
-        const l = item.line;
-        if (l.startsWith('+') && !l.startsWith('+++')) rows.push({ left: '', right: l, kind: 'is-add' });
-        else if (l.startsWith('-') && !l.startsWith('---')) rows.push({ left: l, right: '', kind: 'is-del' });
-        else rows.push({ left: l, right: l, kind: item.kind });
-    }
-    return rows;
 }
 
 function commitPage({ row, commit, diff = true }) {
     const base = `/${row.owner_username}/${row.name}`;
-    const unified = diffRows(commit.diff).map((r) => `<div class="git-diff-line ${r.kind}"><span class="git-diff-sign">${r.line ? esc(r.line[0]) : ' '}</span><span>${esc(r.line)}</span></div>`).join('');
-    const split = diff && commit.diff ? `<div class="git-diff-split" hidden>${splitRows(commit.diff).map((r) => `<div class="git-diff-row"><div class="git-diff-cell git-diff-left ${r.kind}">${r.left ? esc(r.left) : ''}</div><div class="git-diff-cell git-diff-right ${r.kind}">${r.right ? esc(r.right) : ''}</div></div>`).join('')}</div>` : '';
+    const rows = diff && commit.diff ? diffRows(commit.diff) : [];
+    const unified = rows.map((r) => `<div class="git-diff-line ${r.kind}"><span class="git-diff-sign">${r.sign || ' '}</span><span>${r.html}</span></div>`).join('');
+    // Side by side: the old file on the left, the new one on the right; an unchanged line stands on both.
+    const cell = (r, on) => (!r.side || r.side === 'both' || r.side === on ? `${r.sign}${r.html}` : '');
+    const split = rows.length ? `<div class="git-diff-split ovc" hidden>${rows.map((r) => `<div class="git-diff-row"><div class="git-diff-cell git-diff-left ${r.kind}">${cell(r, 'old')}</div><div class="git-diff-cell git-diff-right ${r.kind}">${cell(r, 'new')}</div></div>`).join('')}</div>` : '';
     return `<div class="git-commit">
 <header class="git-commit-head">
   <p class="git-crumb"><a href="${base}">${esc(row.owner_username)}/${esc(row.name)}</a> ${icon('chevron')} <a href="${base}/commits">Commits</a></p>
   <h1>${esc((commit.message || '').split('\n')[0])}</h1>
   <p class="git-commit-meta"><span class="git-avatar git-avatar--sm">${esc(initials(commit.author.name))}</span> <b>${esc(commit.author.name)}</b> committed ${esc(ago(commit.date))} · <code>${esc(commit.sha.slice(0, 10))}</code>${commit.stats ? ` · ${plural(commit.stats.files, 'file')}, <span class="git-add">+${commit.stats.additions}</span> <span class="git-del">−${commit.stats.deletions}</span>` : ''}</p>
-  ${(commit.message || '').includes('\n') ? `<pre class="git-commit-message">${esc(commit.message.split('\n').slice(1).join('\n').trim())}</pre>` : ''}
+  ${(commit.message || '').split('\n').slice(1).join('\n').trim() ? `<pre class="git-commit-message">${esc(commit.message.split('\n').slice(1).join('\n').trim())}</pre>` : ''}
 </header>
-${diff && commit.diff ? `<div class="git-diff" data-git-diff><div class="git-diff-head"><h2>Changes</h2><button class="ovk-btn ovk-btn--ghost ovk-btn--small" type="button" data-git-diff-toggle>Split view</button></div><div class="git-diff-unified"><pre>${unified}</pre></div>${split}</div>` : '<p class="git-empty">This commit has no diff to show.</p>'}
+${diff && commit.diff ? `<div class="git-diff" data-git-diff><div class="git-diff-head"><h2>Changes</h2><button class="ovk-btn ovk-btn--ghost ovk-btn--small" type="button" data-git-diff-toggle>Split view</button></div><div class="git-diff-unified"><pre class="ovc">${unified}</pre></div>${split}</div>` : '<p class="git-empty">This commit has no diff to show.</p>'}
 </div>`;
 }
 
