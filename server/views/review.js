@@ -38,15 +38,19 @@ function diff(d, comments = []) {
         if (!at.has(key)) at.set(key, []);
         at.get(key).push(m);
     }
+    const budget = { cells: 4e6 };   // one budget of word work for the whole comparison
     const thread = (list) => `<div class="git-inline">${list.map((m) => `<article class="git-inline-c"><div class="git-readme-body">${renderMarkdown(m.message)}</div></article>`).join('')}</div>`;
     const files = d.files.map((f, i) => {
         // git's own header lines (diff --git, index, ---/+++, mode) say nothing the card's head does not: left out.
         const SIDE = { add: 'new', remove: 'old', context: 'both' };
-        const coloured = code.diffLines(f.lines.map((l) => ({ side: SIDE[l.kind] || null, text: SIDE[l.kind] ? l.text.slice(1) : l.text })), code.langOf(f.path));
+        const rows = f.lines.map((l) => ({ side: SIDE[l.kind] || null, text: SIDE[l.kind] ? l.text.slice(1) : l.text }));
+        // A changed line is paired with the line it replaced, and the words that changed are marked on both.
+        const coloured = code.diffLines(rows, code.langOf(f.path)), pair = code.pairs(rows, budget);
+        const shown = (j) => code.markWords(coloured[j], pair[j] && pair[j].marks, rows[j].side === 'new' ? 'git-word-add' : 'git-word-del');
         const lines = f.lines.map((l, j) => {
             if (l.kind === 'meta') return '';
             const here = [...(at.get(`${f.path}\u0000new\u0000${l.new_line}`) || []), ...(l.kind === 'remove' ? (at.get(`${f.path}\u0000old\u0000${l.old_line}`) || []) : [])];
-            return `<div class="git-diff-line git-diff-${l.kind}" id="file-${i}-line-${j}"><span>${l.old_line || ''}</span><span>${l.new_line || ''}</span><code>${SIDE[l.kind] ? `${esc(l.text[0])}${coloured[j]}` : esc(l.text)}</code></div>${here.length ? thread(here) : ''}`;
+            return `<div class="git-diff-line git-diff-${l.kind}" id="file-${i}-line-${j}"><span>${l.old_line || ''}</span><span>${l.new_line || ''}</span><code>${SIDE[l.kind] ? `${esc(l.text[0])}${shown(j)}` : esc(l.text)}</code></div>${here.length ? thread(here) : ''}`;
         }).join('');
         return `<article class="git-review-file" id="file-${i}"><header class="git-file-head">${ic('code')}<h3>${esc(f.path)}</h3><span class="git-delta"><b class="is-add">+${f.added}</b><b class="is-del">−${f.removed}</b></span></header>
 ${f.binary ? '<p class="git-muted git-file-note">Binary file changed</p>' : `<div class="git-unified ovcd" aria-label="Unified diff of ${esc(f.path)}">${lines}</div>`}</article>`;

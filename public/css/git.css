@@ -273,11 +273,25 @@
 .git-diff-line.is-del, .git-diff-cell.is-del, .git-diff-remove { background: color-mix(in srgb, var(--ovcd-bad) 14%, transparent); }
 .git-diff-line.is-hunk, .git-diff-cell.is-hunk, .git-diff-hunk { color: var(--ovcd-info); background: color-mix(in srgb, var(--ovcd-text) 4%, transparent); }
 .git-diff-line.is-meta, .git-diff-cell.is-meta, .git-diff-meta { color: var(--ovcd-muted); }
-.git .git-diff-split { border-radius: 10px; font-size: .78rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; line-height: 1.5; }
-.git-diff-split[hidden] { display: none; }
-.git-diff-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); min-width: 620px; }
+.git-diff-line.is-file, .git-diff-cell.is-file { margin-top: 10px; padding-top: 4px; border-top: 1px solid var(--ovcd-line); color: var(--ovcd-text); }
+.git-diff-line.is-file:first-child, .git-diff-row:first-child > .is-file { margin-top: 0; border-top: 0; padding-top: 0; }
+/* The words that changed in a line that was changed (the look of openvibe-publishing's ':::change'). */
+mark.git-word-add, mark.git-word-del { padding: 0; border-radius: 0; color: inherit; background: color-mix(in srgb, var(--ovcd-good) 32%, transparent); }
+mark.git-word-del { background: color-mix(in srgb, var(--ovcd-bad) 34%, transparent); }
+/* Side by side only from 1100 px, and only when chosen; one column below it, whatever was chosen. */
+.git-diff .git-diff-toggle, .git .git-diff-split { display: none; }
+/* The same size as one column: .git .ovcd:not(figure) above would make it the page's. */
+.git .git-diff-split.ovcd { border-radius: 10px; font-size: .8rem; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; line-height: 1.5; padding: 10px 0; }
+@media (min-width: 1100px) {
+  .git-diff .git-diff-toggle { display: inline-flex; }
+  .git .git-diff[data-split] .git-diff-split { display: block; }
+  .git-diff[data-split] .git-diff-unified { display: none; }
+}
+.git-diff-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
 .git-diff-cell { padding: 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; border-left: 1px solid var(--ovcd-line); min-height: 1.5em; }
 .git-diff-cell:first-child { border-left: 0; }
+.git-diff-cell.git-diff-across { grid-column: 1 / -1; border-left: 0; }
+.git-diff-gap { background: repeating-linear-gradient(-45deg, transparent 0 6px, color-mix(in srgb, var(--ovcd-line) 60%, transparent) 6px 7px); }
 
 /* ── Branches, tags, releases, people ─────────────────── */
 .git-refs li a { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-secondary); }
